@@ -27,29 +27,37 @@ export class EditTransactionModal extends Modal {
         let category = this.tx.category;
         let amount = this.tx.amount;
         let paymentMethod = this.tx.paymentMethod || '';
+        // Save stays off until something is changed, so opening and closing an entry never rewrites it.
+        let saveBtn: HTMLButtonElement | undefined;
+        const markChanged = () => {
+            if (saveBtn) saveBtn.disabled = date === this.tx.date && description === this.tx.description && category === this.tx.category
+                && amount === this.tx.amount && paymentMethod === (this.tx.paymentMethod || '');
+        };
 
         new Setting(contentEl)
             .setName(tr('Date', '日期'))
-            .addText(text => text.setValue(date).onChange(v => date = v));
+            // A date picker, so a stray keystroke cannot move the entry to another day.
+            .addText(text => { text.inputEl.type = 'date'; text.setValue(date).onChange(v => { date = v; markChanged(); }); });
 
         new Setting(contentEl)
             .setName(tr('Description', '描述'))
-            .addText(text => text.setValue(description).onChange(v => description = v));
+            .addText(text => text.setValue(description).onChange(v => { description = v; markChanged(); }));
 
         new Setting(contentEl)
             .setName(tr('Category', '分类'))
-            .addText(text => text.setValue(category).onChange(v => category = v));
+            .addText(text => text.setValue(category).onChange(v => { category = v; markChanged(); }));
 
         new Setting(contentEl)
             .setName(tr('Amount', '金额'))
             .addText(text => text.setValue(amount.toString()).onChange(v => {
                 const val = parseFloat(v);
                 if (!isNaN(val)) amount = val;
+                markChanged();
             }));
 
         new Setting(contentEl)
             .setName(tr('Payment method', '支付方式'))
-            .addText(text => text.setValue(paymentMethod).onChange(v => paymentMethod = v));
+            .addText(text => text.setValue(paymentMethod).onChange(v => { paymentMethod = v; markChanged(); }));
 
         const btnDiv = contentEl.createDiv({ cls: 'modal-button-container aa-edit-buttons' });
 
@@ -72,7 +80,8 @@ export class EditTransactionModal extends Modal {
             }
         };
 
-        const saveBtn = btnDiv.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
+        saveBtn = btnDiv.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
+        markChanged();
         saveBtn.onclick = async () => {
             try {
             if (date !== this.tx.date && !(await this.plugin.ensureRates([{ currency: this.tx.currency, date }]))) return;

@@ -2106,17 +2106,26 @@ export class DashboardView extends ItemView {
 
     private makeCellEditable(cell: HTMLElement, tx: TransactionRecord, field: keyof TransactionRecord) {
         if (cell.querySelector('input') || cell.querySelector('select')) return;
+        // Where the actions column is hidden (a phone, a narrow pane) a tap opens the editor instead; a double tap
+        // must not also start an inline edit that saves on blur.
+        if ((cell.closest('tr')?.querySelector('.action-cell') as HTMLElement | null)?.offsetParent === null) return;
 
-        const originalValue = cell.textContent || '';
+        // Restore the cell as it was drawn (badge, twin pill and all), but edit only the stored value.
+        const drawn = Array.from(cell.childNodes);
+        const restore = () => { cell.empty(); cell.append(...drawn); };
         cell.empty();
 
         const input = cell.createEl('input', {
             cls: 'inline-edit-input',
-            attr: { value: field === 'amount' ? tx.amount.toString() : originalValue }
+            attr: { value: String(tx[field] ?? '') }
         });
         input.focus();
 
+        let done = false;
         const saveChanges = async () => {
+            // Enter saves and then the blur fires; save once.
+            if (done) return;
+            done = true;
             const newValue = input.value;
             const updatedTx = { ...tx };
 
@@ -2132,12 +2141,13 @@ export class DashboardView extends ItemView {
             }
 
             if (JSON.stringify(tx) !== JSON.stringify(updatedTx)) {
-                await this.plugin.dataService.updateTransaction(tx, updatedTx);
+                try {
+                    await this.plugin.dataService.updateTransaction(tx, updatedTx);
+                } catch (error) {
+                    new Notice((error as Error).message, 7000);
+                }
                 await this.refresh();
-            } else {
-                cell.empty();
-                cell.textContent = originalValue;
-            }
+            } else restore();
         };
 
         input.onkeydown = (e) => {
@@ -2145,8 +2155,8 @@ export class DashboardView extends ItemView {
             if (e.key === 'Enter') {
                 void saveChanges();
             } else if (e.key === 'Escape') {
-                cell.empty();
-                cell.textContent = originalValue;
+                input.onblur = null;
+                restore();
             }
         };
 
