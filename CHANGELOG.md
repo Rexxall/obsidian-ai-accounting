@@ -6,6 +6,7 @@
 - The dashboard shows income and what is left over next to the period's spending, once the ledger has any income. Spending totals, *Where it went*, charts, budgets and daily notes still count spending only; day totals no longer add transfers.
 - Statement imports list income rows (Alipay, WeChat, bank deposits) in the review with a guessed category; they start left out, and one button enters them all. *Settings → Income* sets the categories and can enter statement income by default.
 - The ledger note's pie charts leave out categories where refunds outweigh spending and list them under the chart, instead of writing a negative slice.
+- Settings on phones: rows keep their inset, hairlines stay inside each card, and the first rows are split into *Currency*, *Receipts* and *Appearance*; descriptions are shorter, and text areas fill the row.
 - Ledgers with income get `total_income` and `balance` properties; `total_expense` is unchanged, and ledgers without income keep their properties as they were.
 
 ## 0.9.1

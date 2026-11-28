@@ -173,12 +173,30 @@ export class AccountingSettingTab extends PluginSettingTab {
 		this.watchGroups();
 		const s = this.plugin.settings;
 		return [
-			{ name: tr('Report currency', '报表币种'), desc: tr('Amounts in reports are converted to this currency; budgets use it too.', '报表金额统一换算为这个币种，预算也按它填写。'), control: { type: 'text', key: 'baseCurrency', placeholder: DEFAULT_SETTINGS.baseCurrency } },
-			{ name: tr('Default input currency', '默认输入币种'), desc: tr('Used when an entry does not name a currency.', '录入时没有注明币种，就使用这个默认值。'), control: { type: 'text', key: 'defaultInputCurrency', placeholder: DEFAULT_SETTINGS.defaultInputCurrency } },
-			{ name: tr('Receipt inbox', '票据收件箱'), desc: tr('Images, text and the images a note embeds are sent to your AI service right away, and to the next service if one fails. Leave empty to turn it off.', '放进来的图片、文本和笔记里嵌入的图片会立即发给 AI 服务，一个失败时还会发给下一个。留空即关闭。'), aliases: ['inbox'], control: { type: 'folder', key: 'magicFolderPath', placeholder: DEFAULT_SETTINGS.magicFolderPath } },
-			{ name: tr('Archive folder', '处理后归档文件夹'), desc: tr('Inbox files move here once their draft is entered. Leave empty to move them to the trash.', '草稿入账后，把原文件移入此文件夹。留空则移到回收站。'), control: { type: 'folder', key: 'archiveFolderPath', placeholder: DEFAULT_SETTINGS.archiveFolderPath } },
-			{ name: tr('Note CSS class', '笔记样式类'), desc: tr("Added to the cssclasses of each ledger and archive page so a CSS snippet in your vault can style it; the plugin ships no style for it. Leave empty to add none.", '写进每篇账本和归档页的 cssclasses，让库里的 CSS 片段给它换样子；插件本身不带这个样式。留空就不加。'), aliases: ['css', 'cssclasses'], control: { type: 'text', key: 'noteCssClass', placeholder: tr('For example ledger-note', '例如 ledger-note') } },
-			{ name: tr('Serif numbers', '数字用衬线'), desc: tr('The total for the period in Didot italic; Georgia where Didot is not installed.', '期间支出的合计用 Didot 斜体；没装 Didot 的系统用 Georgia。'), aliases: ['font', 'Didot', '字体', '衬线'], control: { type: 'toggle', key: 'serifNumbers' } },
+			{
+				type: 'group',
+				heading: tr('Currency', '币种'),
+				items: [
+					{ name: tr('Report currency', '报表币种'), desc: tr('Reports and budgets use it.', '报表和预算都用它。'), control: { type: 'text', key: 'baseCurrency', placeholder: DEFAULT_SETTINGS.baseCurrency } },
+					{ name: tr('Default input currency', '默认输入币种'), desc: tr('When an entry names none.', '录入没写币种时用它。'), control: { type: 'text', key: 'defaultInputCurrency', placeholder: DEFAULT_SETTINGS.defaultInputCurrency } },
+				]
+			},
+			{
+				type: 'group',
+				heading: tr('Receipts', '票据'),
+				items: [
+					{ name: tr('Receipt inbox', '票据收件箱'), desc: tr('Files put here are read by your AI service. Empty turns it off.', '放进来的票据交给 AI 识别；留空即关闭。'), aliases: ['inbox'], control: { type: 'folder', key: 'magicFolderPath', placeholder: DEFAULT_SETTINGS.magicFolderPath } },
+					{ name: tr('Archive folder', '处理后归档文件夹'), desc: tr('Entered files move here; empty sends them to the trash.', '入账后原文件移到这里；留空则进回收站。'), control: { type: 'folder', key: 'archiveFolderPath', placeholder: DEFAULT_SETTINGS.archiveFolderPath } },
+				]
+			},
+			{
+				type: 'group',
+				heading: tr('Appearance', '外观'),
+				items: [
+					{ name: tr('Note CSS class', '笔记样式类'), desc: tr('Added to ledger pages for your own CSS snippet.', '写进账本的 cssclasses，给你的 CSS 片段用。'), aliases: ['css', 'cssclasses'], control: { type: 'text', key: 'noteCssClass', placeholder: tr('For example ledger-note', '例如 ledger-note') } },
+					{ name: tr('Serif numbers', '数字用衬线'), desc: tr('The period total in Didot italic.', '期间合计用 Didot 斜体。'), aliases: ['font', 'Didot', '字体', '衬线'], control: { type: 'toggle', key: 'serifNumbers' } },
+				]
+			},
 			{
 				type: 'list',
 				heading: tr('AI services', 'AI 服务'),
@@ -205,21 +223,21 @@ export class AccountingSettingTab extends PluginSettingTab {
 				type: 'group',
 				heading: tr('Monthly budget', '月度预算'),
 				items: [
-					{ name: tr('Budget', '预算'), desc: tr('One top-level category and amount per line, in the report currency; "总计" sets the whole month. The ledger shows how much is used: orange past 80%, red when over.', '每行一个一级分类和金额（报表币种），写“总计”设整月总预算。账本页会显示本月用了多少，超过 80% 变橙色，超出变红色。'), aliases: ['budget'], control: { type: 'textarea', key: 'budgetText', placeholder: '总计 150000\n餐饮 40000\n交通 12000' } }
+					{ name: tr('Budget', '预算'), desc: tr('One "category amount" per line; "总计" for the month.', '每行“分类 金额”，“总计”设整月。'), aliases: ['budget'], control: { type: 'textarea', key: 'budgetText', placeholder: '总计 150000\n餐饮 40000\n交通 12000' } }
 				]
 			},
 			{
 				type: 'group',
 				heading: tr('Income', '收入'),
 				items: [
-					{ name: tr('Income categories', '收入分类'), desc: tr('One per line. Income rows are filed as "收入 / <category>", counted as income and left out of spending.', '每行一个。收入记成“收入 / 分类”，单独算收入，不计入支出。'), aliases: ['income', '工资', 'salary'], control: { type: 'textarea', key: 'incomeCategoriesText', placeholder: DEFAULT_INCOME_CATEGORIES.join('\n') } },
-					{ name: tr('Import income from statements', '导入账单时一起入账收入'), desc: tr('Income rows in Alipay, WeChat and bank statements come into the review ready to enter. Off, they are listed but left out.', '支付宝、微信、银行流水里的收入行在核对页默认入账；关掉时也会列出，但默认不入。'), control: { type: 'toggle', key: 'importIncome' } }
+					{ name: tr('Income categories', '收入分类'), desc: tr('One per line, filed as "收入 / <category>".', '每行一个，记成“收入 / 分类”。'), aliases: ['income', '工资', 'salary'], control: { type: 'textarea', key: 'incomeCategoriesText', placeholder: DEFAULT_INCOME_CATEGORIES.join('\n') } },
+					{ name: tr('Import income from statements', '导入账单时一起入账收入'), desc: tr('Off, statement income is listed but left out.', '关掉时收入行会列出，但默认不入账。'), control: { type: 'toggle', key: 'importIncome' } }
 				]
 			},
 			{
 				type: 'list',
 				heading: tr('Recurring expenses', '固定支出'),
-				emptyState: tr('Rent, phone, subscriptions and other monthly costs. Run "Add this month\'s recurring expenses" or use the button on the ledger, review, and enter them at once; a month is never added twice.', '房租、话费、订阅等每月都有的支出。运行命令“添加本月固定支出”或在账本页点按钮，核对后一次入账；同一个月不会重复。'),
+				emptyState: tr('Rent, phone, subscriptions. Add them here, then enter each month from the ledger in one go.', '房租、话费、订阅这类每月的支出。加在这里，每月在账本页一次入账。'),
 				addItem: { name: tr('Add recurring expense', '添加固定支出'), action: () => {
 					s.recurring.push({ id: Date.now().toString(36), description: '', category: '', amount: 0, currency: s.defaultInputCurrency, paymentMethod: '', day: 1, enabled: true });
 					void this.saveAndUpdate();

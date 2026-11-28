@@ -145,6 +145,13 @@
 /* Obsidian pads plain rows 20px and list rows 16px; one inset puts every title, chevron, control and separator on the same two edges */
 .ap.ap-settings .setting-item { padding-inline: var(--ap-s4); }
 .ap-settings .setting-item-heading .setting-item-name { font: var(--ap-headline); }
+/* Phones: Obsidian's mobile settings restyle rows with longer selectors (rows flush to the card, hairlines running past it).
+   The card is the group's list itself: clipped to its corners, rows inset, hairlines inside it. */
+.is-mobile .ap.ap-settings .setting-group,
+.is-mobile .ap.ap-settings .setting-group .setting-items { border: 0; box-shadow: none; }
+.is-mobile .ap.ap-settings .setting-group .setting-items { padding: 0; overflow: hidden; border-radius: var(--ap-r-group); background: var(--ap-group); }
+.is-mobile .ap.ap-settings .setting-group .setting-items > .setting-item { position: relative; box-sizing: border-box; border: 0; border-radius: 0; margin: 0; padding-inline: var(--ap-s4); }
+.is-mobile .ap.ap-settings .setting-group .setting-items > .setting-item::after { display: none; }
 .ap-settings .setting-item-heading .setting-item-description { padding-top: 4px; }
 .ap-settings .setting-item-name { font: var(--ap-body); }
 .ap-settings .setting-item-description { font: var(--ap-subhead); color: var(--ap-label-2); padding-top: 2px; }
@@ -364,6 +371,7 @@
 /* Phones: lighter blur, no blur on anything inside a scrolling list */
 .is-mobile .ap { --ap-blur: blur(16px) saturate(160%); --ap-blur-thin: blur(10px) saturate(150%); }
 .ap-list .ap-glass, .ap-group .ap-glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--ap-glass-solid); }
+.is-phone .ap.ap-settings .setting-item-control textarea { width: 100%; }
 
 
 /* ==========================================================================
