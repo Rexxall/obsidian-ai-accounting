@@ -289,11 +289,16 @@ export class DataService {
 
         // 2. Mermaid Pie Chart
         section += `### 🍕 支出分类占比\n\n\`\`\`mermaid\npie title ${stats.month} 支出分布\n`;
+        // A pie slice cannot be negative: categories where refunds outweigh spending are listed under the chart instead.
+        const netRefunds: [string, number][] = [];
         for (const [cat, val] of Object.entries(stats.categories)) {
+            if (val < 0) { netRefunds.push([cat, val]); continue; }
+            if (val === 0) continue;
             const cleanCat = cat.replace(/["]/g, '');
             section += `    "${cleanCat}" : ${val.toFixed(2)}\n`;
         }
         section += `\`\`\`\n\n`;
+        if (netRefunds.length) section += `> 退款多于支出、未画进饼图：${netRefunds.map(([cat, val]) => `${cat} \`${val.toFixed(2)} ${currency}\``).join('，')}\n\n`;
 
         // 3. Daily Trend Chart (Line Chart)
         const dailyEntries = Object.entries(stats.dailyStats).sort((a, b) => a[0].localeCompare(b[0]));
@@ -302,9 +307,10 @@ export class DataService {
         }
 
         // 3.5 Payment Method Distribution
-        if (Object.keys(stats.paymentMethods).length > 0) {
+        if (Object.values(stats.paymentMethods).some(v => v > 0)) {
             section += `### 💳 支付方式分布\n\n\`\`\`mermaid\npie title ${stats.month} 支付方式占比\n`;
             for (const [method, val] of Object.entries(stats.paymentMethods)) {
+                if (val <= 0) continue;
                 const cleanMethod = method.replace(/["]/g, '');
                 section += `    "${cleanMethod}" : ${val.toFixed(2)}\n`;
             }

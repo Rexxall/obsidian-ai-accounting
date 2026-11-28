@@ -72,3 +72,9 @@ test('daily notes list spending only',async()=>{
  const note=contents.get('Daily/2026-09-01.md');assert.match(note,/aa:a/);assert.doesNotMatch(note,/aa:b/);
  await service.appendToDailyNote('2026-09-02',[{...tx,id:'c',category:'收入 / 工资'}]);assert.equal(files.has('Daily/2026-09-02.md'),false);
 });
+test('pie charts leave out categories where refunds outweigh spending and list them below',async()=>{
+ const row=(o)=>ledger.renderTransaction({date:'2026-10-01',description:'x',category:'餐饮美食 / 午餐',amount:1000,currency:'JPY',rate:1,baseAmount:1000,paymentMethod:'PayPay',...o});
+ const {service,file,contents}=fixture([row({}),row({category:'交通出行 / 机票',amount:-3000,baseAmount:-3000,paymentMethod:'EPOS'})].join('\n')+'\n');
+ await service.updateMonthlyFileVisuals(file);const text=contents.get(file.path);
+ assert.doesNotMatch(text,/"交通出行" : -/);assert.doesNotMatch(text,/"EPOS" : -/);assert.match(text,/"餐饮美食" : 1000\.00/);assert.match(text,/未画进饼图：交通出行 `-3000\.00 JPY`/);
+});
