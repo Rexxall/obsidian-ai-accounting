@@ -61,7 +61,8 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 - <b>Duplicate warning</b>. A drafted row with the same date, currency and amount as a row already in the ledger is marked *Maybe already entered* and opens by itself, so you can leave it out.
 - <b>Drafts wait for you</b>. If you close the dialog, the draft is listed on the ledger under *To review*. The same receipt processed again reuses its draft instead of being sent to the AI a second time.
 - <b>Progress, Cancel and Retry</b>. While a receipt is read, a notice shows the step and which service is answering. *Cancel* stops waiting and drops the reply; on failure the notice says why (no key, key rejected, out of balance, model not found, no reply in time) and offers *Retry*, or *Open settings* when nothing is set up.
-- <b>Statements from your bank or payment app</b>. *Import a bank or payment app statement (CSV)*, or right-click a CSV in the vault. Alipay, WeChat Pay, Japanese bank and card exports and plain Date / Description / Amount files are read on this device: dates and amounts come from the file, never from AI. Income is left out; refunds and moves between your own accounts are recognised. Each row is filed the way you filed the same shop before; only the rest go to your AI service, and only their description, amount, currency and the statement's own category. AI-suggested categories are marked in the review, and nothing is entered until you confirm.
+- <b>Statements from your bank or payment app</b>. *Import a bank or payment app statement (CSV)*, or right-click a CSV in the vault. Alipay, WeChat Pay, Japanese bank and card exports and plain Date / Description / Amount files are read on this device: dates and amounts come from the file, never from AI. Income rows are listed with a category guessed on this device and start left out; one button enters them all. Refunds and moves between your own accounts are recognised. Each row is filed the way you filed the same shop before; only the rest go to your AI service, and only their description, amount, currency and the statement's own category. AI-suggested categories are marked in the review, and nothing is entered until you confirm.
+- <b>Income</b>. *Add* switches between *Expense* and *Income*: pick an income category (`收入 / 工资`, `收入 / 利息与理财` …) and the account it was paid into. Income sits in the same monthly table, and the dashboard shows it with what is left over next to the period's spending. Spending totals, charts and budgets still count spending only.
 - <b>Multi-currency</b>. Each row keeps its original amount and currency, the rate and the amount in your report currency. When no rate can be fetched (offline, or a currency the rate service does not list), you type it in, starting from the last rate seen.
 - <b>Quick entry, split bills, members</b>. Enter a row by hand; split a bill evenly between members; give each member their own ledger folder and inbox.
 
@@ -154,7 +155,7 @@ The plugin makes no other network requests.
 <details>
 <summary><b>Limits</b></summary>
 
-- An expense ledger: income and account balances are not modelled.
+- Income is recorded, but account balances are not modelled.
 - Moving a transaction to another month is blocked for now.
 - Category names in the AI prompt are Chinese by default; you can rename categories freely afterwards.
 
@@ -164,6 +165,10 @@ The plugin makes no other network requests.
 <summary><b>Development and changelog</b></summary>
 
 Build commands, generated styles, CI, releases and issue reporting: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+<b>0.10.0</b>: record income next to spending, by hand or from statements; the dashboard shows income and what is left over; pie charts leave out categories where refunds outweigh spending; settings fit phones.
+
+<b>0.9.0</b>: twelve AI providers with one shared Keychain key; compare two points on the trend chart; serif totals.
 
 <b>0.8.0</b>: a *Ledger* view for Bases; bank and payment app statements (CSV) imported with categories filed from your own ledger first and suggested by AI for the rest, reviewed before anything is written; monthly ledgers named `账本 YYYY-MM` so they no longer clash with monthly notes.
 
