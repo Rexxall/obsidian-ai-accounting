@@ -52,15 +52,62 @@ export function locateTransaction(lines: string[], tx: {id?: string; sourceRow?:
     return matches[0]!;
 }
 
-export type EntryKind = 'expense' | 'refund' | 'transfer';
+export type EntryKind = 'expense' | 'refund' | 'transfer' | 'income';
 
-/** Transfers have the top-level category 转账 (or Transfer) and are not spending; refunds are negative amounts. */
+/** Top-level category of money received. */
+export const INCOME_CATEGORY = '收入';
+/** Income categories offered until the settings say otherwise. */
+export const DEFAULT_INCOME_CATEGORIES = ['工资', '兼职', '奖学金与资助', '转账收入', '利息与理财', '报销', '其他收入'];
+
+const TOP = (names: string) => new RegExp(`^\\s*(?:${names})\\s*(?:$|[/>:：])`, 'i');
+const TRANSFER_TOP = TOP('转账|transfers?');
+const INCOME_TOP = TOP('收入|income');
+
+/**
+ * Transfers have the top-level category 转账 (or Transfer) and are not spending; income has 收入 (or Income) and is
+ * counted on its own; refunds are negative amounts of spending.
+ */
 export function entryKind(tx: { amount?: number; category: string }): EntryKind {
-    if (/^\s*(?:转账|transfers?)\s*(?:$|[/>:：])/i.test(tx.category || '')) return 'transfer';
+    if (TRANSFER_TOP.test(tx.category || '')) return 'transfer';
+    if (INCOME_TOP.test(tx.category || '')) return 'income';
     return Number(tx.amount) < 0 ? 'refund' : 'expense';
 }
 
-/** What a row adds to spending: transfers add nothing, refunds subtract. */
+/** What a row adds to spending: transfers and income add nothing, refunds subtract. */
 export function spent(tx: { amount?: number; category: string; baseAmount: number }): number {
-    return entryKind(tx) === 'transfer' ? 0 : tx.baseAmount;
+    const kind = entryKind(tx);
+    return kind === 'transfer' || kind === 'income' ? 0 : tx.baseAmount;
+}
+
+/** What a row adds to income, in the report currency. */
+export function earned(tx: { amount?: number; category: string; baseAmount: number }): number {
+    return entryKind(tx) === 'income' ? tx.baseAmount : 0;
+}
+
+/** "收入 / 工资" for a bare name; a name that already starts with 收入 is kept. */
+export function incomeCategory(name: string): string {
+    const text = name.trim();
+    if (INCOME_TOP.test(text)) return text;
+    return `${INCOME_CATEGORY} / ${text || DEFAULT_INCOME_CATEGORIES[DEFAULT_INCOME_CATEGORIES.length - 1]}`;
+}
+
+/** Income categories from the settings text, one per line; the defaults when it is empty. */
+export function incomeCategories(text: string | undefined): string[] {
+    const names = (text ?? '').split('\n').map(line => line.trim().replace(/^(?:收入|income)\s*[/>:：]\s*/i, '')).filter(Boolean);
+    return [...new Set(names.length ? names : DEFAULT_INCOME_CATEGORIES)];
+}
+
+const INCOME_GUESSES: [RegExp, string][] = [
+    [/工资|薪资|薪水|給料|給与|賞与|ボーナス|salary|payroll|wage/i, '工资'],
+    [/兼职|バイト|アルバイト|part[- ]?time/i, '兼职'],
+    [/奖学金|助学金|奨学金|給付金|助成|grant|scholarship|stipend/i, '奖学金与资助'],
+    [/报销|立替|経費精算|reimburse/i, '报销'],
+    [/利息|利子|分红|收益|余额宝|配当|interest|dividend/i, '利息与理财'],
+    [/红包|转账|转入|振込|仕送り|transfer/i, '转账收入']
+];
+
+/** A first guess at the income category of a statement row, from its description; 其他收入 when nothing fits. */
+export function guessIncomeCategory(text: string, names: string[] = DEFAULT_INCOME_CATEGORIES): string {
+    const hit = INCOME_GUESSES.find(([pattern, name]) => pattern.test(text) && names.includes(name));
+    return incomeCategory(hit?.[1] ?? names[names.length - 1] ?? '');
 }

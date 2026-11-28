@@ -45,3 +45,30 @@ test('transfers are listed but not counted as spending; refunds subtract',async(
  assert.equal(ledger.entryKind({category:'转账服务费 / x',amount:1}),'expense','only the exact top-level name counts as a transfer');
  assert.equal(ledger.entryKind({category:'Transfer / IC card',amount:1}),'transfer');assert.equal(ledger.entryKind({category:'Transfers',amount:1}),'transfer');
 });
+test('income is listed and totalled on its own; spending, breakdowns and old ledgers stay as they were',async()=>{
+ const row=(o)=>ledger.renderTransaction({date:'2026-09-01',description:'x',category:'餐饮美食 / 午餐',amount:1000,currency:'JPY',rate:1,baseAmount:1000,paymentMethod:'PayPay',...o});
+ const {service,file,metadata}=fixture([row({}),row({description:'9月工资',category:'收入 / 工资',amount:250000,baseAmount:250000,paymentMethod:'三井住友银行'}),row({category:'转账 / 还款',amount:5000,baseAmount:5000})].join('\n')+'\n');
+ const stats=await service.parseMonthlyFile(file);
+ assert.equal(stats.transactions.length,3);assert.equal(stats.total,1000);assert.equal(stats.income,250000);
+ assert.equal(stats.categories['收入'],undefined);assert.equal(stats.paymentMethods['三井住友银行'],undefined);assert.equal(stats.dailyStats['2026-09-01'],1000);
+ await service.updateMonthlyFileVisuals(file);
+ assert.equal(metadata.total_expense,1000);assert.equal(metadata.total_income,250000);assert.equal(metadata.balance,249000);
+ const old=fixture(row({id:'a'})+'\n');await old.service.updateMonthlyFileVisuals(old.file);
+ assert.equal(old.metadata.total_expense,1000);assert.ok(!('total_income' in old.metadata),'a ledger without income gets no new properties');
+ assert.equal(ledger.entryKind({category:'Income / Salary',amount:1}),'income');assert.equal(ledger.entryKind({category:'收入证明费 / x',amount:1}),'expense');
+ assert.equal(ledger.spent({category:'收入/工资',amount:9,baseAmount:9}),0);assert.equal(ledger.earned({category:'收入/工资',amount:9,baseAmount:9}),9);
+});
+test('income categories: settings text, defaults, and a first guess from the wording',()=>{
+ assert.deepEqual(JSON.parse(JSON.stringify(ledger.incomeCategories(''))),['工资','兼职','奖学金与资助','转账收入','利息与理财','报销','其他收入']);
+ assert.deepEqual(JSON.parse(JSON.stringify(ledger.incomeCategories('收入/工资\n 稿费 \n\n工资'))),['工资','稿费']);
+ assert.equal(ledger.incomeCategory('工资'),'收入 / 工资');assert.equal(ledger.incomeCategory('收入/利息'),'收入/利息');assert.equal(ledger.incomeCategory(''),'收入 / 其他收入');
+ assert.equal(ledger.guessIncomeCategory('給料'),'收入 / 工资');assert.equal(ledger.guessIncomeCategory('李四 · 红包'),'收入 / 转账收入');assert.equal(ledger.guessIncomeCategory('余额宝收益'),'收入 / 利息与理财');assert.equal(ledger.guessIncomeCategory('???'),'收入 / 其他收入');
+});
+test('daily notes list spending only',async()=>{
+ const files=new Map(),contents=new Map();
+ const app={vault:{getAbstractFileByPath:p=>files.get(p),read:async f=>contents.get(f.path),createFolder:async()=>{},create:async(p,s)=>{const f=new TFile(p);files.set(p,f);contents.set(p,s);return f;},process:async(f,fn)=>{contents.set(f.path,fn(contents.get(f.path)));}}};
+ const service=new DataService(app,{baseCurrency:'JPY',users:[],dailyJournalEnabled:true,dailyJournalFolderPath:'Daily',dailyJournalFilePattern:'YYYY-MM-DD'});
+ await service.appendToDailyNote('2026-09-01',[{...tx,id:'a'},{...tx,id:'b',description:'工资',category:'收入 / 工资'}]);
+ const note=contents.get('Daily/2026-09-01.md');assert.match(note,/aa:a/);assert.doesNotMatch(note,/aa:b/);
+ await service.appendToDailyNote('2026-09-02',[{...tx,id:'c',category:'收入 / 工资'}]);assert.equal(files.has('Daily/2026-09-02.md'),false);
+});

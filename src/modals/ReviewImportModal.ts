@@ -1,6 +1,6 @@
 import { App, Modal, Notice, setIcon } from 'obsidian';
 import { TransactionData, TRANSFER_CATEGORY } from '../services/AIService';
-import { validateTransaction, entryKind, EntryKind } from '../services/ledger';
+import { validateTransaction, entryKind, EntryKind, incomeCategory } from '../services/ledger';
 import { openDatePicker } from '../popover';
 import { tr } from '../i18n';
 
@@ -15,6 +15,8 @@ export interface ReviewOptions {
     duplicates?: Map<number, string>;
     /** Row index → category an AI service suggested; marked until the category is changed. */
     suggested?: Map<number, string>;
+    /** Row indexes that start left out, such as statement income when it is not imported by default. */
+    leftOut?: Set<number>;
     /** Offered for saved drafts: throw the draft away. */
     onDiscard?: () => Promise<void>;
     /** Saved drafts keep their edits when the dialog closes without entering. */
@@ -35,7 +37,8 @@ const FIELDS = (): { key: Field, label: string }[] => [
 const KINDS = (): { kind: EntryKind, label: string }[] => [
     { kind: 'expense', label: tr('Expense', '支出') },
     { kind: 'refund', label: tr('Refund', '退款') },
-    { kind: 'transfer', label: tr('Transfer', '转账') }
+    { kind: 'transfer', label: tr('Transfer', '转账') },
+    { kind: 'income', label: tr('Income', '收入') }
 ];
 
 /** AI produces a draft; only the reviewed draft is written to the ledger. */
@@ -46,7 +49,7 @@ export class ReviewImportModal extends Modal {
     private draft: (TransactionData & { removed?: boolean })[];
     constructor(app: App, rows: TransactionData[], private owner: string, private source: string, private preview: ReviewSource = {}, private draftLabel = tr('AI draft', 'AI 已填草稿'), private options: ReviewOptions = {}) {
         super(app);
-        this.draft = rows.map(row => ({ ...row }));
+        this.draft = rows.map((row, index) => ({ ...row, ...(options.leftOut?.has(index) ? { removed: true } : {}) }));
     }
     review(): Promise<TransactionData[] | null> {
         return new Promise(resolve => { this.resolve = resolve; this.open(); });
@@ -78,12 +81,15 @@ export class ReviewImportModal extends Modal {
 
         const refresh = () => {
             const totals = new Map<string, number>();
+            const incomeTotals = new Map<string, number>();
             const problems: string[] = [];
             const fields = FIELDS();
             this.draft.forEach((row, index) => {
                 if (row.removed) return;
                 const amount = Number(row.amount);
-                if (Number.isFinite(amount) && entryKind(row) !== 'transfer') totals.set(row.currency || '?', (totals.get(row.currency || '?') || 0) + amount);
+                const kind = entryKind(row);
+                if (Number.isFinite(amount) && kind === 'income') incomeTotals.set(row.currency || '?', (incomeTotals.get(row.currency || '?') || 0) + amount);
+                else if (Number.isFinite(amount) && kind !== 'transfer') totals.set(row.currency || '?', (totals.get(row.currency || '?') || 0) + amount);
                 const missing = fields.filter(field => this.isMissing(row, field.key)).map(field => field.label);
                 if (missing.length) problems.push(tr(`Row ${index + 1}: ${missing.join(', ')}`, `第 ${index + 1} 笔：${missing.join('、')}`));
             });
@@ -94,8 +100,16 @@ export class ReviewImportModal extends Modal {
             const count = this.kept().length;
             kicker.setText([this.draftLabel, tr('not entered yet', '还没有入账'), this.owner, this.source, tr(`${count} row(s)`, `${count} 笔`)].filter(Boolean).join(' · '));
             summary.empty();
-            summary.createSpan({ text: `${tr('Total', '合计')} ${[...totals].map(([cur, sum]) => `${sum.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${cur}`).join(' + ') || '—'}` });
+            const sums = (map: Map<string, number>) => [...map].map(([cur, sum]) => `${sum.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${cur}`).join(' + ');
+            summary.createSpan({ text: `${tr('Spending', '支出')} ${sums(totals) || '—'}${incomeTotals.size ? ` · ${tr('Income', '收入')} ${sums(incomeTotals)}` : ''}` });
             summary.createSpan({ text: tr('Transfers are not counted as spending', '转账不计入支出') });
+            // Statement income starts left out; one button enters or leaves out all of it.
+            const incomeRows = this.draft.filter(row => entryKind(row) === 'income');
+            if (incomeRows.length > 1) {
+                const allIn = incomeRows.every(row => !row.removed);
+                const bulk = summary.createEl('button', { cls: 'aa-link-btn', text: allIn ? tr(`Leave out all ${incomeRows.length} income rows`, `${incomeRows.length} 笔收入全部不入`) : tr(`Enter all ${incomeRows.length} income rows`, `${incomeRows.length} 笔收入全部入账`) });
+                bulk.onclick = () => { incomeRows.forEach(row => { row.removed = allIn; }); refresh(); };
+            }
             notes.empty();
             notes.toggle(problems.length > 0);
             if (problems.length) {
@@ -126,6 +140,7 @@ export class ReviewImportModal extends Modal {
             const inputs: HTMLInputElement[] = [];
             let amountInput: HTMLInputElement | undefined;
             let categoryInput: HTMLInputElement | undefined;
+            let methodCap: HTMLElement | undefined;
 
             // Expense, refund (negative amount) or transfer (not counted as spending).
             const kindField = editor.createDiv({ cls: 'aa-review-field is-kind' });
@@ -135,11 +150,12 @@ export class ReviewImportModal extends Modal {
                 const btn = seg.createEl('button', { text: label, attr: { role: 'radio' } });
                 btn.onclick = () => {
                     const abs = Math.abs(Number(row.amount));
-                    const wasTransfer = entryKind(row) === 'transfer';
+                    const was = entryKind(row);
                     if (kind === 'refund') row.amount = Number.isFinite(abs) ? -abs : NaN;
                     else row.amount = Number.isFinite(abs) ? abs : NaN;
-                    if (kind === 'transfer' && !wasTransfer) row.category = `${tr('Transfer', TRANSFER_CATEGORY)} / ${(row.category.split('/')[1] || tr('Other', '其他')).trim()}`;
-                    if (kind !== 'transfer' && wasTransfer) row.category = tr('Other / General', '其他支出 / 一般');
+                    if (kind === 'transfer' && was !== 'transfer') row.category = `${tr('Transfer', TRANSFER_CATEGORY)} / ${(row.category.split('/')[1] || tr('Other', '其他')).trim()}`;
+                    if (kind === 'income' && was !== 'income') row.category = incomeCategory('');
+                    if ((kind === 'expense' || kind === 'refund') && (was === 'transfer' || was === 'income')) row.category = tr('Other / General', '其他支出 / 一般');
                     if (categoryInput) categoryInput.value = row.category;
                     if (amountInput) amountInput.value = Number.isFinite(abs) ? String(abs) : '';
                     refresh();
@@ -164,7 +180,8 @@ export class ReviewImportModal extends Modal {
                     return;
                 }
                 const field = editor.createEl('label', { cls: `aa-review-field is-${key}` });
-                field.createSpan({ cls: 'ap-cap', text: label });
+                const cap = field.createSpan({ cls: 'ap-cap', text: label });
+                if (key === 'paymentMethod') methodCap = cap;
                 const input = field.createEl('input', { type: key === 'amount' ? 'number' : 'text', cls: `aa-cell-input is-${key}` });
                 // The amount box shows the size; the type decides the sign.
                 input.value = key === 'amount' ? (Number.isFinite(Number(row.amount)) ? String(Math.abs(Number(row.amount))) : '') : String(row[key] ?? '');
@@ -189,6 +206,7 @@ export class ReviewImportModal extends Modal {
             const draw = () => {
                 const missing = FIELDS().filter(field => this.isMissing(row, field.key));
                 const kind = entryKind(row);
+                methodCap?.setText(kind === 'income' ? tr('Into account', '入账账户') : tr('Payment method', '支付方式'));
                 item.toggleClass('is-removed', !!row.removed);
                 removeBtn.setText(row.removed ? tr('Keep this row', '保留这笔') : tr('Leave this row out', '不入这笔'));
                 kindButtons.forEach(({ kind: k, btn }) => { btn.toggleClass('is-active', k === kind); btn.setAttribute('aria-checked', String(k === kind)); });

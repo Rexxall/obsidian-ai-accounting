@@ -109,3 +109,10 @@ test('the AI reply is held to the rows asked about and to short plain categories
  const got=readCategoryReply([{i:0,category:'餐饮美食/咖啡'},{i:'2',category:'交通出行 / 地铁'},{i:5,category:'不该有'},{i:1,category:{x:1}},{i:3,category:'x'.repeat(41)},null],new Set([0,1,2,3]));
  assert.deepEqual([...got],[[0,'餐饮美食 / 咖啡'],[2,'交通出行 / 地铁']]);
 });
+test('income rows are kept aside with positive amounts, for the import to enter when chosen',()=>{
+ const a=readStatement(alipay,'CNY');assert.deepEqual(plain(a.incomeRows.map(r=>[r.date,r.amount,r.description])),[['2026-10-06',50,'张三 · 红包']]);
+ const w=readStatement(wechat,'CNY');assert.deepEqual(plain(w.incomeRows.map(r=>[r.amount,r.currency])),[[8.88,'CNY']]);
+ const b=readStatement(smbc,'JPY','三井住友银行');assert.deepEqual(plain(b.incomeRows.map(r=>[r.date,r.amount,r.currency,r.description,r.paymentMethod])),[['2026-10-01',250000,'JPY','給料','三井住友银行']]);
+ const g=readStatement(generic,'USD');assert.deepEqual(plain(g.incomeRows.map(r=>[r.description,r.amount])),[['PAYROLL',2000]]);
+ assert.ok([a,w,b,g].every(s=>s.rows.every(r=>!s.incomeRows.includes(r))),'income never lands among the spending rows');
+});

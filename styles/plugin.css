@@ -382,3 +382,8 @@
 
 /* Serif numbers (on by default): the period total, a step up because Didot sets smaller. The face comes from styles/ap-signature.css. */
 .ai-accounting-dashboard-container.ap-signed .aa-metric.is-main .ap-sig-num { font-size: 30px; line-height: 32px; }
+
+/* Income */
+.ai-accounting-dashboard-container .quick-form-inline .is-hidden { display: none; }
+.ai-accounting-dashboard-container .aa-minor-metrics.is-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ai-accounting-dashboard-container .aa-amount-cell.is-income { color: var(--color-green); }

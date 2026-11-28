@@ -21,6 +21,7 @@ import { moveKeys } from "./services/migrate";
 import { isZh, tr } from "./i18n";
 import { decodeStatement, readStatement } from "./services/statement";
 import { Origin, fromHistory, learn } from "./services/categorize";
+import { entryKind, guessIncomeCategory, incomeCategories } from "./services/ledger";
 import { registerBasesViewWhenReady } from "./basesSupport";
 import { LEDGER_VIEW_ID, ledgerViewRegistration } from "./LedgerBasesView";
 import { withCssClass } from "./services/noteClass";
@@ -420,21 +421,33 @@ export default class AccountingPlugin extends Plugin {
 	 */
 	async importStatement(name: string, bytes: ArrayBuffer) {
 		const statement = readStatement(decodeStatement(bytes), this.settings.defaultInputCurrency);
-		if (!statement.rows.length) {
-			new Notice(statement.income
-				? tr(`${name} has only income (${statement.income} rows); the ledger records spending.`, `${name} 里只有收入（${statement.income} 笔），账本只记支出。`)
-				: tr(`No transactions found in ${name}. Export the statement as CSV with a date and an amount column.`, `${name} 里没找到交易。请导出带日期和金额两列的 CSV 账单。`), 8000);
+		if (!statement.rows.length && !statement.incomeRows.length) {
+			new Notice(tr(`No transactions found in ${name}. Export the statement as CSV with a date and an amount column.`, `${name} 里没找到交易。请导出带日期和金额两列的 CSV 账单。`), 8000);
 			return;
 		}
 
 		const history = (await this.dataService.getAllData()).flatMap(month => month.transactions.map(tx => ({ description: tx.description, category: tx.category })));
 		const memory = learn(history);
-		const origins: Origin[] = [];
+		const origins: (Origin | 'income')[] = [];
+		// The same shop can be filed as spending once and income another time; each side only learns from its own kind.
+		const pastAs = (description: string, income: boolean) => {
+			const known = fromHistory(description, memory);
+			return known && (entryKind({ category: known }) === 'income') === income ? known : null;
+		};
 		const rows: TransactionData[] = statement.rows.map((row, index) => {
-			const known = row.hint === TRANSFER_CATEGORY ? `${TRANSFER_CATEGORY} / ${tr('Own accounts', '自己账户之间')}` : fromHistory(row.description, memory);
+			const known = row.hint === TRANSFER_CATEGORY ? `${TRANSFER_CATEGORY} / ${tr('Own accounts', '自己账户之间')}` : pastAs(row.description, false);
 			origins[index] = known ? 'history' : 'none';
 			return { date: row.date, description: row.description, category: known ?? '', amount: row.amount, currency: row.currency, paymentMethod: row.paymentMethod };
 		});
+		// Income rows follow the spending, filed by history or by their wording, and are entered only when chosen.
+		const incomeNames = incomeCategories(this.settings.incomeCategoriesText);
+		const leftOut = new Set<number>();
+		for (const row of statement.incomeRows) {
+			const known = pastAs(row.description, true);
+			if (!this.settings.importIncome) leftOut.add(rows.length);
+			origins[rows.length] = known ? 'history' : 'income';
+			rows.push({ date: row.date, description: row.description, category: known ?? guessIncomeCategory(`${row.description} ${row.hint}`, incomeNames), amount: row.amount, currency: row.currency, paymentMethod: row.paymentMethod });
+		}
 
 		const questions: CategoryQuestion[] = statement.rows.flatMap((row, i) => origins[i] === 'none' ? [{ i, text: row.description, amount: row.amount, currency: row.currency, ...(row.hint ? { hint: row.hint } : {}) }] : []);
 		let aiNote = '';
@@ -442,7 +455,7 @@ export default class AccountingPlugin extends Plugin {
 			const progress = new TaskProgress(tr(`Filing ${questions.length} rows from ${name}`, `给 ${name} 的 ${questions.length} 笔分类`), 'aa');
 			progress.step(tr('Asking for categories…', '请 AI 建议分类…'), 1, 2);
 			try {
-				const suggested = await this.aiService.suggestCategories(questions, memory.categories, {
+				const suggested = await this.aiService.suggestCategories(questions, memory.categories.filter(category => entryKind({ category }) !== 'income'), {
 					signal: progress.signal,
 					onAttempt: service => progress.step(tr(`Waiting for ${service}…`, `等待 ${service} 回复…`), 2, 2)
 				});
@@ -459,14 +472,16 @@ export default class AccountingPlugin extends Plugin {
 			aiNote = tr('No AI service is set up, so the rest are left for you.', '没设置 AI 服务，剩下的留给你选。');
 		}
 
-		const count = (origin: Origin) => origins.filter(o => o === origin).length;
+		const count = (origin: Origin | 'income') => origins.filter(o => o === origin).length;
 		const sourceName = { alipay: tr('Alipay', '支付宝'), wechat: tr('WeChat Pay', '微信支付'), bank: tr('Bank', '银行'), card: tr('Card', '信用卡'), generic: 'CSV' }[statement.source];
 		const summary = [
-			tr(`${sourceName} statement · ${rows.length} to enter`, `${sourceName}账单 · ${rows.length} 笔待入账`),
+			tr(`${sourceName} statement · ${statement.rows.length} to enter`, `${sourceName}账单 · ${statement.rows.length} 笔待入账`),
 			...(count('history') ? [tr(`Filed as before in your ledger: ${count('history')}`, `按你以前的记账分类：${count('history')} 笔`)] : []),
 			...(count('ai') ? [tr(`Suggested by AI, marked below: ${count('ai')}`, `AI 建议（下面有标记）：${count('ai')} 笔`)] : []),
 			...(count('none') ? [tr(`For you to choose: ${count('none')}`, `等你选：${count('none')} 笔`)] : []),
-			...(statement.income ? [tr(`Income left out: ${statement.income}`, `收入未导入：${statement.income} 笔`)] : []),
+			...(statement.income ? [this.settings.importIncome
+				? tr(`Income, entered with the rest: ${statement.income}`, `收入，一起入账：${statement.income} 笔`)
+				: tr(`Income, listed but left out: ${statement.income} (enter them below)`, `收入，列出但默认不入：${statement.income} 笔（可在下面一键入账）`)] : []),
 			...(statement.skipped ? [tr(`Closed, failed or unreadable rows left out: ${statement.skipped}`, `关闭、失败或读不出的：${statement.skipped} 笔`)] : []),
 			...(aiNote ? ['', aiNote] : [])
 		].join('\n');
@@ -476,7 +491,8 @@ export default class AccountingPlugin extends Plugin {
 		const suggested = new Map(rows.flatMap((row, i) => origins[i] === 'ai' ? [[i, row.category] as [number, string]] : []));
 		const reviewed = await new ReviewImportModal(this.app, rows, userName, name, { text: summary }, tr('Statement draft', '账单草稿'), {
 			duplicates: await this.findDuplicates(rows),
-			suggested
+			suggested,
+			leftOut
 		}).review();
 		if (!reviewed?.length) return;
 		try {

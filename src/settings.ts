@@ -1,6 +1,7 @@
 import { App, Notice, PluginSettingTab, Setting, SettingDefinitionItem, SettingGroupItem, SettingPage } from "obsidian";
 import { RecurringExpense } from "./services/planning";
 import type { LedgerNames } from "./services/ledgerFiles";
+import { DEFAULT_INCOME_CATEGORIES } from "./services/ledger";
 import type { TransactionData } from "./services/AIService";
 import { aiLang, isLocalAgent } from "./ai/kit";
 import type { AiSlot, ModelCacheData } from "./vendor/rex-ai-kit/index";
@@ -72,6 +73,10 @@ export interface AccountingSettings {
 	// Planning
 	/** One budget per line, "分类 金额", in the report currency. */
 	budgetText: string;
+	/** Income categories, one per line, written as "收入 / <name>"; empty uses the built-in seven. */
+	incomeCategoriesText: string;
+	/** Statement imports bring income rows into the review checked, instead of left out. */
+	importIncome: boolean;
 	recurring: RecurringExpense[];
 	drafts: PendingDraft[];
 }
@@ -94,6 +99,8 @@ export const DEFAULT_SETTINGS: AccountingSettings = {
 	noteCssClass: '',
 	serifNumbers: true,
 	budgetText: '',
+	incomeCategoriesText: '',
+	importIncome: false,
 	recurring: [],
 	drafts: []
 }
@@ -199,6 +206,14 @@ export class AccountingSettingTab extends PluginSettingTab {
 				heading: tr('Monthly budget', '月度预算'),
 				items: [
 					{ name: tr('Budget', '预算'), desc: tr('One top-level category and amount per line, in the report currency; "总计" sets the whole month. The ledger shows how much is used: orange past 80%, red when over.', '每行一个一级分类和金额（报表币种），写“总计”设整月总预算。账本页会显示本月用了多少，超过 80% 变橙色，超出变红色。'), aliases: ['budget'], control: { type: 'textarea', key: 'budgetText', placeholder: '总计 150000\n餐饮 40000\n交通 12000' } }
+				]
+			},
+			{
+				type: 'group',
+				heading: tr('Income', '收入'),
+				items: [
+					{ name: tr('Income categories', '收入分类'), desc: tr('One per line. Income rows are filed as "收入 / <category>", counted as income and left out of spending.', '每行一个。收入记成“收入 / 分类”，单独算收入，不计入支出。'), aliases: ['income', '工资', 'salary'], control: { type: 'textarea', key: 'incomeCategoriesText', placeholder: DEFAULT_INCOME_CATEGORIES.join('\n') } },
+					{ name: tr('Import income from statements', '导入账单时一起入账收入'), desc: tr('Income rows in Alipay, WeChat and bank statements come into the review ready to enter. Off, they are listed but left out.', '支付宝、微信、银行流水里的收入行在核对页默认入账；关掉时也会列出，但默认不入。'), control: { type: 'toggle', key: 'importIncome' } }
 				]
 			},
 			{

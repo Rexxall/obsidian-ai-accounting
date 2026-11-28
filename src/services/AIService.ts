@@ -3,6 +3,7 @@ import type { AccountingSettings, AiService } from '../settings';
 import { AiError, describeAiError, isLocalAgent } from '../ai/kit';
 import type { AiClient, ContentPart } from '../vendor/rex-ai-kit/index';
 import { tr } from '../i18n';
+import { INCOME_CATEGORY, incomeCategories } from './ledger';
 
 /** An image sent with the prompt: base64 data, without the data: prefix. */
 export interface ChatImage { data: string; mimeType: string }
@@ -167,7 +168,8 @@ Each transaction is an object with these keys:
 - category: "Primary / Secondary". Primary is one of [餐饮美食, 购物消费, 交通出行, 居家生活, 休闲娱乐, 医疗保健, 金融税务, 其他支出, ${TRANSFER_CATEGORY}].
   Secondary is a specific sub-category inferred from the merchant. Reuse the same names for the same things; do not create near-duplicates.
   Moving money between the payer's own accounts (top-ups, card repayments, ATM withdrawals) is "${TRANSFER_CATEGORY} / <what>".
-- amount: a number. Positive for spending. A refund or return is negative, with the category of the original purchase.
+  Money the payer received (salary, part-time pay, scholarships, interest, money from other people) is "${INCOME_CATEGORY} / <one of ${incomeCategories(this.settings.incomeCategoriesText).join(', ')}>", with a positive amount and the receiving account as paymentMethod.
+- amount: a number. Positive for spending and for income. A refund or return is negative, with the category of the original purchase.
 - currency: 3-letter code. Use ${this.settings.defaultInputCurrency} if none is given.
 - paymentMethod: e.g. 现金, 微信零钱, 支付宝, "<Bank>信用卡", "<Bank>借记卡"; "EPOS" → "EPOS信用卡". Use "未分类" if unknown.
 Return only a JSON object {"transactions": [ … ]} holding these objects, without code fences.`;

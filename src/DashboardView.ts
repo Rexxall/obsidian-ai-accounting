@@ -8,7 +8,10 @@ import { RenameCategoryModal } from './modals/RenameCategoryModal';
 import { EditTransactionModal } from './modals/EditTransactionModal';
 import { budgetUsage, parseBudgets } from './services/planning';
 import { openDatePicker, openPopover } from './popover';
-import { spent } from './services/ledger';
+import { spent, earned, entryKind, incomeCategory, incomeCategories } from './services/ledger';
+
+/** Expenses and refunds; income and transfers are listed but not spending. */
+const isSpending = (tx: TransactionRecord) => { const kind = entryKind(tx); return kind === 'expense' || kind === 'refund'; };
 import { TransactionData } from './services/AIService';
 import { isZh, tr } from './i18n';
 
@@ -138,6 +141,7 @@ export class DashboardView extends ItemView {
         const aggregated: MonthlyStats = {
             month: label,
             total: 0,
+            income: 0,
             categories: {},
             secondaryCategories: {},
             dailyStats: {},
@@ -148,6 +152,7 @@ export class DashboardView extends ItemView {
 
         for (const s of statsList) {
             aggregated.total += s.total;
+            aggregated.income += s.income;
             aggregated.transactions.push(...s.transactions);
 
             for (const [k, v] of Object.entries(s.categories)) aggregated.categories[k] = (aggregated.categories[k] || 0) + v;
@@ -173,6 +178,7 @@ export class DashboardView extends ItemView {
         const converted: MonthlyStats = {
             ...stats,
             total: 0,
+            income: 0,
             categories: {},
             secondaryCategories: {},
             dailyStats: {},
@@ -182,6 +188,10 @@ export class DashboardView extends ItemView {
 
         // Convert individual transactions to build accurate aggregated stats
         for (const record of stats.transactions) {
+            if (entryKind(record) === 'income') {
+                converted.income += await this.plugin.fxService.convert(earned(record), base, target, record.date);
+                continue;
+            }
             const convertedAmount = await this.plugin.fxService.convert(spent(record), base, target, record.date);
             converted.total += convertedAmount;
 
@@ -574,6 +584,14 @@ export class DashboardView extends ItemView {
         // Quick Form Wrapper (same as before)
         const quickFormWrapper = container.createDiv({ cls: 'quick-form-wrapper is-hidden' });
         const qForm = quickFormWrapper.createDiv({ cls: 'quick-form-inline' });
+        // Spending or money received; income is filed under "收入 / <category>" and paid into an account.
+        let kind: 'expense' | 'income' = 'expense';
+        const kindSeg = qForm.createDiv({ cls: 'ap-seg aa-quick-kind', attr: { role: 'radiogroup', 'aria-label': tr('Type', '类型') } });
+        const kindButtons = ([['expense', tr('Expense', '支出')], ['income', tr('Income', '收入')]] as const).map(([key, label]) => {
+            const btn = kindSeg.createEl('button', { text: label, attr: { role: 'radio' } });
+            btn.onclick = () => { kind = key; applyKind(); };
+            return { key, btn };
+        });
         const dateInput = qForm.createEl('input', { type: 'date', attr: { id: 'aa-quick-date', 'aria-label': tr('Date', '交易日期') } });
         const today = new Date();
         dateInput.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -581,11 +599,23 @@ export class DashboardView extends ItemView {
         const currInput = qForm.createEl('select');
         ['CNY', 'JPY', 'USD', 'EUR', 'HKD', 'GBP'].forEach(c => { const o = currInput.createEl('option', { text: c, value: c }); if (c === this.plugin.settings.defaultInputCurrency) o.selected = true; });
         const catInput = qForm.createEl('input', { type: 'text', attr: { placeholder: tr('Category', '分类') } });
+        const incomeSelect = qForm.createEl('select', { cls: 'aa-quick-income-cat', attr: { 'aria-label': tr('Income category', '收入分类') } });
+        incomeCategories(this.plugin.settings.incomeCategoriesText).forEach(name => incomeSelect.createEl('option', { text: name, value: name }));
         const pmInput = qForm.createEl('input', { type: 'text', attr: { placeholder: tr('Payment method', '支付方式') } });
         const descInput = qForm.createEl('input', { type: 'text', attr: { placeholder: tr('Description', '描述') } });
         const isSplitInput = qForm.createDiv({ cls: 'quick-add-toggle' });
         const splitCheckbox = isSplitInput.createEl('input', { type: 'checkbox', attr: { id: 'aa-split' } });
         isSplitInput.createEl('label', { text: tr('Split evenly', '平摊分账'), attr: { for: 'aa-split' } });
+        const applyKind = () => {
+            const income = kind === 'income';
+            kindButtons.forEach(({ key, btn }) => { btn.toggleClass('is-active', key === kind); btn.setAttribute('aria-checked', String(key === kind)); });
+            catInput.toggleClass('is-hidden', income);
+            incomeSelect.toggleClass('is-hidden', !income);
+            isSplitInput.toggleClass('is-hidden', income);
+            pmInput.placeholder = income ? tr('Into account', '入账账户') : tr('Payment method', '支付方式');
+            descInput.placeholder = income ? tr('From', '来源') : tr('Description', '描述');
+        };
+        applyKind();
 
         const addBtn = qForm.createEl('button', { text: tr('Add', '添加'), cls: 'mod-cta' });
         addBtn.onclick = async () => {
@@ -598,7 +628,7 @@ export class DashboardView extends ItemView {
             if (!fx) return;
             const { baseAmount, rate } = fx;
 
-            const isSplit = splitCheckbox.checked;
+            const isSplit = kind === 'expense' && splitCheckbox.checked;
             const users = this.plugin.settings.users;
 
             if (isSplit && users.length > 0) {
@@ -623,7 +653,8 @@ export class DashboardView extends ItemView {
                 }
                 new Notice(tr(`Added a split entry for ${users.length} members.`, `已为 ${users.length} 位成员添加 AA 账单`));
             } else {
-                await this.plugin.dataService.appendBatchToMonthlyReport(yearMonth, [{ date, description: descInput.value || '', category: catInput.value || '其他', amount, currency, baseAmount, rate, paymentMethod: pmInput.value || '未分类' }], this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser);
+                const category = kind === 'income' ? incomeCategory(incomeSelect.value) : catInput.value || '其他';
+                await this.plugin.dataService.appendBatchToMonthlyReport(yearMonth, [{ date, description: descInput.value || '', category, amount, currency, baseAmount, rate, paymentMethod: pmInput.value || '未分类' }], this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser);
                 new Notice(tr('Added.', '已添加'));
             }
 
@@ -695,6 +726,12 @@ export class DashboardView extends ItemView {
             total.valEl.addClass('ap-sig-num');
             total.labelEl.id = 'aa-dynamic-total-label';
             total.valEl.id = 'aa-dynamic-total-val';
+            // Income and what is left, once the ledger records any income at all.
+            if (allTx.some(t => entryKind(t) === 'income')) {
+                const flow = card.createDiv({ cls: 'aa-minor-metrics is-flow' });
+                this.createMetricCard(flow, tr('Income', '收入'), this.formatAmount(displayStats.income), this.displayCurrency, 'is-income');
+                this.createMetricCard(flow, tr('Left over', '结余'), this.formatAmount(displayStats.income - displayStats.total), this.displayCurrency);
+            }
             const minor = card.createDiv({ cls: 'aa-minor-metrics' });
             const count = this.createMetricCard(minor, tr('Transactions', '交易笔数'), displayStats.transactions.length.toString(), tr('', '笔'));
             count.labelEl.id = 'aa-dynamic-count-label';
@@ -841,6 +878,7 @@ export class DashboardView extends ItemView {
         return {
             month: label,
             total: 0,
+            income: 0,
             categories: {},
             secondaryCategories: {},
             dailyStats: {},
@@ -1069,6 +1107,8 @@ export class DashboardView extends ItemView {
 
                     let totalAmt = 0;
                     for (const tx of targetTransactions) {
+                        // Without a selection this is the period's spending; a selection adds up what was picked.
+                        if (!isSelecting && !isSpending(tx)) continue;
                         let displayAmt = tx.amount;
                         if (this.displayCurrency !== tx.currency) {
                             if (this.displayCurrency === this.plugin.settings.baseCurrency) {
@@ -1284,11 +1324,13 @@ export class DashboardView extends ItemView {
                         }
                     }
 
-                    const amountTd = row.createEl('td', { cls: 'aa-amount-cell ap-num' });
-                    amountTd.createSpan({ text: this.formatAmount(displayAmt) });
+                    const isIncome = entryKind(tx) === 'income';
+                    const amountTd = row.createEl('td', { cls: `aa-amount-cell ap-num${isIncome ? ' is-income' : ''}` });
+                    amountTd.createSpan({ text: `${isIncome && displayAmt > 0 ? '+' : ''}${this.formatAmount(displayAmt)}` });
                     amountTd.createSpan({ cls: 'ap-amt-unit', text: displayCur });
+                    // A day's total is what was spent; income and transfers are listed but not added.
                     const day = dayTotals.get(tx.date);
-                    if (day) day.total += displayAmt;
+                    if (day && isSpending(tx)) day.total += displayAmt;
                     amountTd.ondblclick = () => {
                         if (this.displayCurrency !== tx.currency) {
                             new Notice(tr('Switch back to the original currency to edit the amount.', '请切换回原始币种进行编辑金额'));
@@ -2034,6 +2076,7 @@ export class DashboardView extends ItemView {
         const filtered: MonthlyStats = {
             month: stats.month,
             total: tx.reduce((s, t) => s + spent(t), 0),
+            income: tx.reduce((s, t) => s + earned(t), 0),
             categories: {},
             secondaryCategories: {},
             dailyStats: {},
@@ -2042,6 +2085,7 @@ export class DashboardView extends ItemView {
         };
 
         for (const t of tx) {
+            if (entryKind(t) === 'income') continue;
             const parts = t.category.split(/[/>:：]/);
             const primary = (parts[0] || '其他支出').trim() || '其他支出';
             const secondary = (parts[1] || '一般').trim() || '一般';

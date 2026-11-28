@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Income.** Record salary and other money received: *Add* has an *Expense / Income* switch, with an income category and the account it was paid into. Income rows sit in the same monthly table under the top-level category `收入` (`收入 / 工资`, `收入 / 利息与理财` …), so existing ledgers need no change.
+- The dashboard shows income and what is left over next to the period's spending, once the ledger has any income. Spending totals, *Where it went*, charts, budgets and daily notes still count spending only; day totals no longer add transfers.
+- Statement imports list income rows (Alipay, WeChat, bank deposits) in the review with a guessed category; they start left out, and one button enters them all. *Settings → Income* sets the categories and can enter statement income by default.
+- Ledgers with income get `total_income` and `balance` properties; `total_expense` is unchanged, and ledgers without income keep their properties as they were.
+
 ## 0.9.1
 
 - Charts tab: after clicking a category, its subcategory chart stays in its own card instead of spilling over the trend and payment charts.

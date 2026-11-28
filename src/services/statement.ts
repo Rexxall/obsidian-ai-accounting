@@ -17,8 +17,10 @@ export interface StatementRow {
 
 export interface Statement {
     rows: StatementRow[];
-    /** Income rows, left out because the ledger records spending. */
+    /** How many income rows there were. */
     income: number;
+    /** The income rows themselves, amounts positive; the import decides whether they are entered. */
+    incomeRows: StatementRow[];
     /** Rows that were closed, failed, or had no date or amount. */
     skipped: number;
     /** Which kind of file it looked like, for the review title. */
@@ -147,7 +149,7 @@ const REFUND = /退款|返金|返品|refund/i;
 export function readStatement(text: string, defaultCurrency: string, defaultMethod = ''): Statement {
     const rows = parseCsv(text);
     const headerIndex = findHeader(rows);
-    const empty: Statement = { rows: [], income: 0, skipped: 0, source: 'generic' };
+    const empty: Statement = { rows: [], income: 0, incomeRows: [], skipped: 0, source: 'generic' };
     if (headerIndex === -1) return empty;
     const header = rows[headerIndex] ?? [];
     const map = mapColumns(header);
@@ -162,12 +164,13 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     const signed = map.amount !== -1 && map.direction === -1 && map.debit === -1;
     const spendingIsNegative = signed && body.some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
 
-    const out: Statement = { rows: [], income: 0, skipped: 0, source };
+    const out: Statement = { rows: [], income: 0, incomeRows: [], skipped: 0, source };
     for (const row of body) {
         const date = normalizeDate(cell(row, 'date'));
         if (!date || SKIP_STATUS.test(cell(row, 'status'))) { out.skipped++; continue; }
         let amount: number | null;
         let transfer = false;
+        let income = false;
         if (map.direction !== -1) {
             const value = parseAmount(cell(row, 'amount'));
             const dir = cell(row, 'direction');
@@ -175,7 +178,7 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             if (/收入|income/i.test(dir)) {
                 // A refund shows up as income with the word in the status or item; anything else is income.
                 if (REFUND.test(`${cell(row, 'status')} ${cell(row, 'item')}`)) amount = -Math.abs(value);
-                else { out.income++; continue; }
+                else { amount = Math.abs(value); income = true; }
             } else {
                 amount = Math.abs(value);
                 // WeChat and Alipay mark moves between your own accounts as neither income nor spending.
@@ -185,20 +188,21 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             const debit = parseAmount(cell(row, 'debit'));
             const credit = parseAmount(cell(row, 'credit'));
             if (debit) amount = Math.abs(debit);
-            else if (credit) { out.income++; continue; }
+            else if (credit) { amount = Math.abs(credit); income = true; }
             else { out.skipped++; continue; }
         } else {
             const value = parseAmount(cell(row, 'amount'));
             if (value === null) { out.skipped++; continue; }
             if (spendingIsNegative) {
-                if (value > 0 && !REFUND.test(`${cell(row, 'counterparty')} ${cell(row, 'item')}`)) { out.income++; continue; }
-                amount = -value;
+                if (value > 0 && !REFUND.test(`${cell(row, 'counterparty')} ${cell(row, 'item')}`)) { amount = value; income = true; }
+                else amount = -value;
             } else amount = value;
         }
         if (!amount) { out.skipped++; continue; }
+        if (income) out.income++;
         const description = [cell(row, 'counterparty'), cell(row, 'item')].filter(part => part && part !== '/').join(' · ');
         const currency = cell(row, 'currency').toUpperCase();
-        out.rows.push({
+        (income ? out.incomeRows : out.rows).push({
             date,
             description: description || cell(row, 'hint') || '—',
             amount: Math.round(amount * 100) / 100,

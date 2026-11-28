@@ -1,4 +1,4 @@
-import { tableCells, recordId, renderTransaction, locateTransaction, validateTransaction, newRecordId, encodeCell, spent } from "./ledger";
+import { tableCells, recordId, renderTransaction, locateTransaction, validateTransaction, newRecordId, encodeCell, spent, earned, entryKind } from "./ledger";
 import { App, TFile, TFolder, Notice } from 'obsidian';
 import { tr } from '../i18n';
 import { AccountingSettings } from '../settings';
@@ -23,7 +23,10 @@ export interface TransactionRecord {
 
 export interface MonthlyStats {
     month: string;
+    /** Spending in the report currency. */
     total: number;
+    /** Income in the report currency; not part of `total` or any breakdown below. */
+    income: number;
     categories: Record<string, number>;
     secondaryCategories: Record<string, Record<string, number>>;
     dailyStats: Record<string, number>;
@@ -90,6 +93,7 @@ export class DataService {
         const yearly: MonthlyStats = {
             month: `${year} 全年`,
             total: 0,
+            income: 0,
             categories: {},
             secondaryCategories: {},
             dailyStats: {},
@@ -99,6 +103,7 @@ export class DataService {
 
         for (const m of yearStats) {
             yearly.total += m.total;
+            yearly.income += m.income;
             yearly.transactions.push(...m.transactions);
 
             for (const [cat, val] of Object.entries(m.categories)) {
@@ -144,6 +149,7 @@ export class DataService {
         const dailyStats: Record<string, number> = {};
         const paymentMethods: Record<string, number> = {};
         let total = 0;
+        let income = 0;
 
         // Row format: | Date | Description | Category | Original | Currency | Rate | Base | PaymentMethod |
         const rows = content.split('\n');
@@ -171,6 +177,8 @@ export class DataService {
 
                 if (/^\d{4}-\d{2}-\d{2}$/.test(record.date) && Number.isFinite(record.amount) && Number.isFinite(spent(record))) {
                     transactions.push(record);
+                    // Income is listed and totalled on its own; it stays out of spending and its breakdowns.
+                    if (entryKind(record) === 'income') { income += earned(record); continue; }
                     total += spent(record);
 
                     // Group by Date
@@ -196,6 +204,7 @@ export class DataService {
         const stats: MonthlyStats = {
             month,
             total,
+            income,
             categories,
             secondaryCategories,
             dailyStats,
@@ -262,6 +271,11 @@ export class DataService {
         this.fileCache.delete(file.path);
         await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
             fm.total_expense = Number(stats.total.toFixed(2));
+            // Ledgers without income keep their properties as they were.
+            if (stats.income !== 0 || 'total_income' in fm) {
+                fm.total_income = Number(stats.income.toFixed(2));
+                fm.balance = Number((stats.income - stats.total).toFixed(2));
+            }
             fm.transaction_count = stats.transactions.length;
             withCssClass(fm, this.settings.noteCssClass);
         });
@@ -271,7 +285,7 @@ export class DataService {
         const currency = this.settings.baseCurrency;
 
         // 1. Summary Callout (Rich version)
-        let section = `\n> [!stats] 财务简报\n> - **本月总支出**: \`${stats.total.toFixed(2)} ${currency}\`\n> - **交易总笔数**: \`${stats.transactions.length}\` 笔\n> - **日均支出**: \`${(stats.total / (Object.keys(stats.dailyStats).length || 1)).toFixed(2)} ${currency}\`\n\n`;
+        let section = `\n> [!stats] 财务简报\n> - **本月总支出**: \`${stats.total.toFixed(2)} ${currency}\`\n${stats.income !== 0 ? `> - **本月总收入**: \`${stats.income.toFixed(2)} ${currency}\`\n> - **本月结余**: \`${(stats.income - stats.total).toFixed(2)} ${currency}\`\n` : ''}> - **交易总笔数**: \`${stats.transactions.length}\` 笔\n> - **日均支出**: \`${(stats.total / (Object.keys(stats.dailyStats).length || 1)).toFixed(2)} ${currency}\`\n\n`;
 
         // 2. Mermaid Pie Chart
         section += `### 🍕 支出分类占比\n\n\`\`\`mermaid\npie title ${stats.month} 支出分布\n`;
@@ -367,6 +381,9 @@ export class DataService {
 
     public async appendToDailyNote(date: string, transactions: TransactionRecord[], userId?: string) {
         if (!this.settings.dailyJournalEnabled) return;
+        // The daily table lists spending; income stays in the monthly ledger.
+        const spending = (transactions || []).filter(t => entryKind(t) !== 'income');
+        if (spending.length === 0) return;
         const folderPath = this.settings.dailyJournalFolderPath;
         if (!folderPath) return;
 
@@ -395,7 +412,7 @@ export class DataService {
             ];
             const tableHeaderStr = tableHeaderLines.join('\n');
 
-            if (!transactions || transactions.length === 0) return current;
+            if (spending.length === 0) return current;
 
             // 1. Scan the entire file for existing transactions to build a deduplication set
             const existingKeys = new Set<string>();
@@ -423,7 +440,7 @@ export class DataService {
             let addedCount = 0;
             const pendingKeys = new Set<string>();
 
-            for (const data of transactions) {
+            for (const data of spending) {
                 const desc = String(data.description || '');
                 const amt = Number(data.amount).toFixed(2);
                 const method = String(data.paymentMethod || '未分类');
