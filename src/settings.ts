@@ -1,4 +1,5 @@
-import { App, Notice, PluginSettingTab, Setting, SettingDefinitionItem, SettingGroupItem, SettingPage } from "obsidian";
+import { App, Notice, Platform, PluginSettingTab, Setting, SettingDefinitionItem, SettingGroupItem, SettingPage, apiVersion } from "obsidian";
+import { feedbackUrl, platformName, type FeedbackKind } from "./services/feedback";
 import { RecurringExpense } from "./services/planning";
 import type { LedgerNames } from "./services/ledgerFiles";
 import { DEFAULT_INCOME_CATEGORIES } from "./services/ledger";
@@ -292,8 +293,27 @@ export class AccountingSettingTab extends PluginSettingTab {
 					{ name: tr('Daily notes folder', '日记文件夹'), control: { type: 'folder', key: 'dailyJournalFolderPath' } },
 					{ name: tr('File name format', '日记文件名格式'), desc: tr('The same date format as your daily notes plugin.', '和日记插件的日期格式一致，例如年月日中间用短横线。'), control: { type: 'text', key: 'dailyJournalFilePattern', placeholder: DEFAULT_SETTINGS.dailyJournalFilePattern } }
 				]
+			},
+			{
+				name: tr('Feedback', '反馈'),
+				aliases: ['feedback', 'bug', 'issue', '问题', '建议'],
+				render: setting => this.renderFeedback(setting)
 			}
 		];
+	}
+
+	/** The last row: report a problem or suggest a feature on GitHub, with only the three versions in the link. */
+	private renderFeedback(setting: Setting): void {
+		const row = setting.settingEl;
+		row.empty();
+		row.addClass('aa-feedback');
+		const env = { pluginVersion: this.plugin.manifest.version, obsidianVersion: apiVersion, os: platformName(Platform) };
+		const link = (label: string, kind: FeedbackKind) => {
+			const button = row.createEl('button', { text: label, cls: 'aa-feedback-link', attr: { type: 'button' } });
+			button.addEventListener('click', () => { window.open(feedbackUrl('Rexxall/obsidian-ai-accounting', kind, env)); });
+		};
+		link(tr('Report a problem', '报告问题'), 'bug');
+		link(tr('Suggest a feature', '功能建议'), 'feature');
 	}
 
 	getControlValue(key: string): unknown {

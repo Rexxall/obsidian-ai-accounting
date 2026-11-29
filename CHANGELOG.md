@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Report a problem** and **Suggest a feature** at the bottom of the settings open the plugin's GitHub issue form with the plugin version, Obsidian version and operating system filled in. Nothing from your vault, settings or keys goes into the link.
+- Issue forms for setup trouble, bugs and feature requests.
+
 ## 0.10.0
 
 - **Income.** Record salary and other money received: *Add* has an *Expense / Income* switch, with an income category and the account it was paid into. Income rows sit in the same monthly table under the top-level category `收入` (`收入 / 工资`, `收入 / 利息与理财` …), so existing ledgers need no change.

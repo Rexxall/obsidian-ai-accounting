@@ -387,3 +387,30 @@
 .ai-accounting-dashboard-container .quick-form-inline .is-hidden { display: none; }
 .ai-accounting-dashboard-container .aa-minor-metrics.is-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ai-accounting-dashboard-container .aa-amount-cell.is-income { color: var(--color-green); }
+
+/* Settings: the feedback links at the bottom */
+.aa-settings .setting-item.aa-feedback {
+	gap: 16px;
+	justify-content: flex-start;
+	border: 0;
+	background: none;
+	padding-top: 18px;
+}
+.aa-settings .aa-feedback button.aa-feedback-link {
+	height: auto;
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+.aa-settings .aa-feedback button.aa-feedback-link:hover {
+	color: var(--text-accent);
+}
+.aa-settings .aa-feedback button.aa-feedback-link:focus-visible {
+	border-radius: var(--radius-s);
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 2px;
+}
