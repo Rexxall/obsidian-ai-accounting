@@ -9,7 +9,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in AI Accounting: a note with a made-up convenience store receipt; its lines land in a Markdown ledger for the month; totals and spending by category.">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in AI Accounting: a made-up convenience store receipt in a note; sample rows in the month's ledger; spending by category as a chart.">
 </picture>
 
 ## Start in three steps
