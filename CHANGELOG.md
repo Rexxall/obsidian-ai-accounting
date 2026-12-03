@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.10.1
 
 - **Report a problem** and **Suggest a feature** at the bottom of the settings open the plugin's GitHub issue form with the plugin version, Obsidian version and operating system filled in. Nothing from your vault, settings or keys goes into the link.
 - Issue forms for setup trouble, bugs and feature requests.
+- Modals set their own text colour so dark themes keep them readable.
 
 ## 0.10.0
 
