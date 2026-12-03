@@ -24,6 +24,12 @@ No AI yet? Click **Add** to record by hand, or **Load samples** on the empty led
 
 Something not working? [Copy a fix-it prompt](docs/troubleshooting.md) for your AI assistant.
 
+## Use it from your AI agent
+
+[`skills/ai-accounting/`](skills/ai-accounting/) contains instructions for using this plugin from an agent.
+Copy the whole folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` for Codex.
+In Obsidian desktop, enable **Settings → General → Command line interface**.
+
 ## Everything else
 
 <details>
