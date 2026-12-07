@@ -17,6 +17,7 @@ import { isZh, tr } from './i18n';
 import { entryDateFor, localDate, weekOf } from './services/dates';
 import { QuickContext, QuickEntry, knownMethods, parseQuickEntry } from './services/quickEntry';
 import { learn } from './services/categorize';
+import { reviewMonth } from './services/review';
 
 type QuickField = 'date' | 'amount' | 'currency' | 'category' | 'method' | 'description';
 
@@ -909,6 +910,7 @@ export class DashboardView extends ItemView {
             void this.renderTransactionDetailView(main, aside, displayStats, navDisplayStats);
         } else if (this.currentTab === PanelTab.Charts) {
             renderTotals(dashboardGrid);
+            if (this.chartScope === 'month') this.renderMonthReview(dashboardGrid, ctx.yyyy_mm);
             const charts = dashboardGrid.createDiv({ cls: 'aa-charts' });
 
             const chartCard = charts.createDiv({ cls: 'ap-card aa-chart-card' });
@@ -955,6 +957,74 @@ export class DashboardView extends ItemView {
         }
     }
 
+
+    /**
+     * The month in a few lines, as a receipt's footer reads: one sentence against the month before (the same days of it
+     * while this month is still running), the categories that moved most, the largest entries and what the budget leaves.
+     */
+    private renderMonthReview(parent: HTMLElement, month: string) {
+        const rows = this.allStats
+            .filter(s => this.selectedUserId === 'all' || s.userId === this.selectedUserId || (!s.userId && this.selectedUserId === 'default'))
+            .flatMap(s => s.transactions);
+        const today = localDate();
+        const review = reviewMonth(month, rows, today);
+        if (review.total === 0 && review.before === 0) return;
+        const cur = this.plugin.settings.baseCurrency;
+        const fmt = (n: number) => this.formatAmount(n);
+        const monthName = (m: string) => tr(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleString('en', { month: 'long' }), `${Number(m.slice(5, 7))} 月`);
+
+        const card = parent.createDiv({ cls: 'ap-card aa-review' });
+        card.createDiv({ cls: 'ap-label', text: review.upToDay ? tr(`${monthName(month)} so far`, `${monthName(month)}到今天`) : tr(`${monthName(month)} in review`, `${monthName(month)}回顾`) });
+        const head = card.createDiv({ cls: 'aa-review-head' });
+        const against = review.upToDay
+            ? tr(`the same ${review.upToDay} days of ${monthName(review.previous)}`, `${monthName(review.previous)}同期（前 ${review.upToDay} 天）`)
+            : monthName(review.previous);
+        if (review.percent === null) {
+            head.createSpan({ cls: 'aa-review-line', text: tr(`Nothing to compare with in ${monthName(review.previous)} yet.`, `${monthName(review.previous)}还没有可比的记录。`) });
+        } else {
+            const more = review.delta > 0;
+            // A percentage only while it reads as one; rent paid on the 5th against the 10th makes "2755%", so then the amount.
+            const pct = Math.abs(review.percent);
+            const by = pct <= 100 ? `${pct}%` : `${fmt(Math.abs(review.delta))} ${cur}`;
+            const text = review.delta === 0
+                ? tr(`The same as ${against}`, `和 ${against}持平`)
+                : more ? tr(`${by} more than ${against}`, `比 ${against}多 ${by}`) : tr(`${by} less than ${against}`, `比 ${against}少 ${by}`);
+            head.createSpan({ cls: 'aa-review-line', text });
+            head.createSpan({ cls: 'aa-review-delta', text: tr(`${fmt(review.before)} → ${fmt(review.total)} ${cur}`, `${fmt(review.before)} → ${fmt(review.total)} ${cur}`) });
+        }
+
+        const cols = card.createDiv({ cls: 'aa-review-cols' });
+        if (review.changes.length) {
+            const col = cols.createDiv({ cls: 'aa-review-col' });
+            col.createDiv({ cls: 'aa-review-cap', text: tr('Moved most', '变化最大') });
+            for (const c of review.changes) {
+                const line = col.createDiv({ cls: 'ap-line aa-review-row' });
+                line.createSpan({ cls: 'ap-grow', text: c.category });
+                line.createSpan({ cls: `aa-review-amt ${c.delta > 0 ? 'is-up' : 'is-down'}`, text: `${c.delta > 0 ? '↑' : '↓'} ${fmt(Math.abs(c.delta))}` });
+                line.onclick = () => { this.selectedPrimaryCategory = c.category; void this.render(); };
+            }
+        }
+        if (review.largest.length) {
+            const col = cols.createDiv({ cls: 'aa-review-col' });
+            col.createDiv({ cls: 'aa-review-cap', text: tr('Largest', '最大几笔') });
+            for (const tx of review.largest) {
+                const line = col.createDiv({ cls: 'ap-line aa-review-row' });
+                line.createSpan({ cls: 'aa-review-date', text: `${tx.date.slice(5, 7)}/${tx.date.slice(8, 10)}` });
+                line.createSpan({ cls: 'ap-grow aa-review-desc', text: tx.description || tx.category });
+                line.createSpan({ cls: 'aa-review-amt', text: fmt(spent(tx)) });
+            }
+        }
+        const budget = parseBudgets(this.plugin.settings.budgetText).total;
+        if (budget && review.daysLeft) {
+            const left = budget - budgetUsage(rows, month, { total: budget, categories: {} }).total!.spent;
+            card.createDiv({
+                cls: `aa-review-foot${left < 0 ? ' is-over' : ''}`,
+                text: left >= 0
+                    ? tr(`Budget: ${fmt(left)} ${cur} left, about ${fmt(left / review.daysLeft)} a day for ${review.daysLeft} days.`, `预算还剩 ${fmt(left)} ${cur}，剩下 ${review.daysLeft} 天，每天约 ${fmt(left / review.daysLeft)}。`)
+                    : tr(`Budget: ${fmt(-left)} ${cur} over.`, `预算已超出 ${fmt(-left)} ${cur}。`)
+            });
+        }
+    }
 
     /** Amount in the report currency and the rate used, or null when no rate was fetched or entered. */
     private async rateFor(amount: number, currency: string, date: string): Promise<{ baseAmount: number, rate: number } | null> {
@@ -1892,11 +1962,12 @@ export class DashboardView extends ItemView {
 
         if (this.selectedPrimaryCategory) {
             // Pies show positive spending only: transfers add nothing and a slice cannot be negative.
-            const secondaries = Object.entries(stats.secondaryCategories[this.selectedPrimaryCategory] || {}).filter(([, v]) => v > 0);
+            const secondaries = Object.entries(stats.secondaryCategories[this.selectedPrimaryCategory] || {}).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
             labels = secondaries.map(([k]) => k);
             data = secondaries.map(([, v]) => v);
         } else {
-            const primaries = Object.entries(stats.categories).filter(([, v]) => v > 0);
+            // Largest first, as in "Where it went", so a category has the same colour in both.
+            const primaries = Object.entries(stats.categories).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
             labels = primaries.map(([k]) => k);
             data = primaries.map(([, v]) => v);
         }

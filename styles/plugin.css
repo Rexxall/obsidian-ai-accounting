@@ -169,6 +169,24 @@
 .ai-accounting-dashboard-container .aa-minor-metrics .ap-stat-unit { display: none; }
 .ai-accounting-dashboard-container > .dashboard-grid > .aa-totals { margin-bottom: 16px; }
 
+/* The month in a few lines (Charts tab, month view) */
+.ai-accounting-dashboard-container > .dashboard-grid > .aa-review { margin-bottom: 16px; }
+.ai-accounting-dashboard-container .aa-review-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 2px 0 12px; }
+.ai-accounting-dashboard-container .aa-review-line { font: var(--ap-title-2); color: var(--ap-label); }
+.ai-accounting-dashboard-container .aa-review-delta { font: var(--ap-body); color: var(--ap-label-2); font-variant-numeric: tabular-nums; }
+.ai-accounting-dashboard-container .aa-review-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 28px; padding-top: 10px; border-top: 0.5px solid var(--ap-sep); }
+.ai-accounting-dashboard-container .aa-review-cap { font: var(--ap-subhead); color: var(--ap-label-2); margin-bottom: 2px; }
+.ai-accounting-dashboard-container .aa-review-row { gap: 8px; padding: 4px 0; min-width: 0; }
+.ai-accounting-dashboard-container .aa-review-col:first-child .aa-review-row { cursor: pointer; }
+.ai-accounting-dashboard-container .aa-review-col:first-child .aa-review-row:hover { background: var(--background-modifier-hover); }
+.ai-accounting-dashboard-container .aa-review-date { flex: none; color: var(--ap-label-3); font-variant-numeric: tabular-nums; }
+.ai-accounting-dashboard-container .aa-review-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-accounting-dashboard-container .aa-review-amt { flex: none; font-variant-numeric: tabular-nums; font-weight: 500; }
+.ai-accounting-dashboard-container .aa-review-amt.is-up { color: color-mix(in srgb, var(--ap-bad) 70%, var(--ap-label)); }
+.ai-accounting-dashboard-container .aa-review-amt.is-down { color: color-mix(in srgb, var(--ap-good) 70%, var(--ap-label)); }
+.ai-accounting-dashboard-container .aa-review-foot { margin-top: 10px; padding-top: 10px; border-top: 0.5px solid var(--ap-sep); font: var(--ap-callout); color: var(--ap-label-2); }
+.ai-accounting-dashboard-container .aa-review-foot.is-over { color: color-mix(in srgb, var(--ap-bad) 70%, var(--ap-label)); }
+
 /* Where the money went */
 .ai-accounting-dashboard-container .aa-where-row { padding: 6px 0; cursor: pointer; }
 .ai-accounting-dashboard-container .aa-where-row:hover { background: var(--background-modifier-hover); }
