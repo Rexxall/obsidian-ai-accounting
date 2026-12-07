@@ -76,6 +76,13 @@ test('a signed amount column: negatives are spending, a positive refund is a ref
  assert.deepEqual(plain(readStatement('Date,Description,Amount\n2026-10-05,SHOP,30\n','USD').rows.map(r=>r.amount)),[30]);
  assert.equal(s.skipped,1); // 10/03/2026 is not a date this reader trusts
 });
+
+test('a card export of positive charges with one negative refund keeps the charges as spending',()=>{
+ const card='Date,Description,Amount\n2026-11-02,SAKURA BAKERY,480\n2026-11-03,AOZORA DRUG,968\n2026-11-05,HOSHIZORA BOOKS,792\n2026-11-20,REFUND AOZORA DRUG,-968\n';
+ const s=readStatement(card,'JPY');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['SAKURA BAKERY',480],['AOZORA DRUG',968],['HOSHIZORA BOOKS',792],['REFUND AOZORA DRUG',-968]]);
+ assert.equal(s.income,0);
+});
 test('a file that is not a statement gives no rows',()=>{
  assert.equal(readStatement('a,b\n1,2\n','CNY').rows.length,0);
  assert.equal(readStatement('','CNY').rows.length,0);

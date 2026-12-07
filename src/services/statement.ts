@@ -159,10 +159,12 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     const cell = (row: string[], key: Column) => (map[key] === -1 ? '' : row[map[key]] ?? '');
     const body = rows.slice(headerIndex + 1).filter(row => row.length > 1 && !/^[-—=]+$/.test(row[0] ?? ''));
 
-    // With one signed amount column, a file that has negative amounts writes spending as negative (bank style);
-    // a file with none lists only charges (card style).
+    // With one signed amount column, a file where negative amounts are at least as common as positive ones writes
+    // spending as negative (bank style); a file of mostly positive amounts lists charges, and its few negatives are
+    // refunds (card style). A card export with one refund must not turn every charge into income.
     const signed = map.amount !== -1 && map.direction === -1 && map.debit === -1;
-    const spendingIsNegative = signed && body.some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
+    const signs = signed ? body.map(row => Math.sign(parseAmount(cell(row, 'amount')) ?? 0)) : [];
+    const spendingIsNegative = signed && signs.some(s => s < 0) && signs.filter(s => s < 0).length >= signs.filter(s => s > 0).length;
 
     const out: Statement = { rows: [], income: 0, incomeRows: [], skipped: 0, source };
     for (const row of body) {
