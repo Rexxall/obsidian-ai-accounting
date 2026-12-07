@@ -590,6 +590,55 @@
 }
 .ai-accounting-dashboard-container .quick-form-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ai-accounting-dashboard-container .quick-form-inline input:not([type=checkbox]) { flex: 1 1 120px; min-width: 96px; }
+/* One-line entry: the line, and below it the entry printed like a line on a receipt. */
+.ai-accounting-dashboard-container .aa-line-row { display: flex; align-items: center; gap: 8px; }
+.ai-accounting-dashboard-container .aa-line-row input.aa-line-input { flex: 1 1 auto; min-width: 0; height: 36px; font-size: var(--font-ui-medium); }
+.ai-accounting-dashboard-container .aa-line-row .aa-line-more { flex: none; color: var(--ap-label-2); background: none; box-shadow: none; }
+.ai-accounting-dashboard-container .aa-line-row .aa-line-more:hover { color: var(--ap-label); background: var(--ap-fill); }
+.ai-accounting-dashboard-container .aa-line-entry + .quick-form-inline { margin-top: 12px; }
+.ai-accounting-dashboard-container .quick-form-inline.is-hidden { display: none; }
+.ai-accounting-dashboard-container .aa-slip {
+	margin: 10px 2px 0;
+	padding: 8px 0 0;
+	border-top: 1px dashed var(--ap-sep);
+	font-variant-numeric: tabular-nums;
+}
+.ai-accounting-dashboard-container .aa-slip.is-empty { display: none; }
+.ai-accounting-dashboard-container .aa-slip-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ai-accounting-dashboard-container .aa-slip-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ai-accounting-dashboard-container button.aa-slip-part {
+	height: auto;
+	padding: 1px 2px;
+	border: none;
+	border-radius: 4px;
+	background: none;
+	box-shadow: none;
+	color: var(--ap-label);
+	font: var(--ap-body);
+	font-family: var(--font-monospace);
+	cursor: pointer;
+}
+.ai-accounting-dashboard-container button.aa-slip-part:hover { background: var(--ap-fill); }
+.ai-accounting-dashboard-container button.aa-slip-part:focus-visible { box-shadow: 0 0 0 2px var(--ap-accent-tint); }
+.ai-accounting-dashboard-container .aa-slip-date { flex: none; color: var(--ap-label-2); }
+.ai-accounting-dashboard-container button.aa-slip-desc { flex: 1 1 auto; justify-content: flex-start; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.ai-accounting-dashboard-container button.aa-slip-amt { flex: none; font-weight: 600; }
+.ai-accounting-dashboard-container button.aa-slip-tag,
+.ai-accounting-dashboard-container .aa-slip-tag {
+	padding: 1px 8px;
+	border-radius: var(--ap-r-pill);
+	background: var(--ap-fill);
+	color: var(--ap-label-2);
+	font: var(--ap-callout);
+}
+.ai-accounting-dashboard-container .aa-slip-tag.is-refund { color: var(--ap-good); background: color-mix(in srgb, var(--ap-good) 14%, transparent); }
+.ai-accounting-dashboard-container .aa-slip-why { margin-left: 6px; color: var(--ap-label-3); }
+.ai-accounting-dashboard-container button.aa-slip-part.is-missing { color: var(--ap-label-3); background: none; box-shadow: inset 0 0 0 1px var(--ap-sep); }
+.ai-accounting-dashboard-container button.aa-slip-amt.is-missing.is-shake { color: var(--ap-bad); box-shadow: inset 0 0 0 1px var(--ap-bad); }
+@media (prefers-reduced-motion: no-preference) {
+	.ai-accounting-dashboard-container button.aa-slip-amt.is-shake { animation: aa-nudge 240ms var(--ap-ease); }
+	@keyframes aa-nudge { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+}
 .ai-accounting-dashboard-container .quick-add-toggle { display: flex; align-items: center; gap: 4px; font-size: var(--font-ui-small); color: var(--ap-label-2); }
 
 /* Layout: ledger + aside */
@@ -611,6 +660,11 @@
 @container (max-width: 520px) {
 	.ai-accounting-dashboard-container .hide-mobile,
 	.ai-accounting-dashboard-container [data-hide="mobile"] { display: none; }
+	/* The one-line entry takes the whole width; its switch to the full form drops below it. */
+	.ai-accounting-dashboard-container .aa-line-row { flex-wrap: wrap; }
+	.ai-accounting-dashboard-container .aa-line-row input.aa-line-input { flex-basis: 100%; }
+	.ai-accounting-dashboard-container .aa-line-row .aa-line-more { margin-left: auto; }
+	.ai-accounting-dashboard-container .quick-form-wrapper { padding: 12px; }
 }
 
 /* Totals */

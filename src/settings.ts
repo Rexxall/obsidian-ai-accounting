@@ -71,6 +71,8 @@ export interface AccountingSettings {
 	noteCssClass: string;
 	/** The period total on the dashboard in Didot italic: the plugin's one signature detail. */
 	serifNumbers: boolean;
+	/** How "Add" opens: one line read on this device, or the field-by-field form. */
+	quickEntryMode: 'line' | 'form';
 	// Planning
 	/** One budget per line, "分类 金额", in the report currency. */
 	budgetText: string;
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: AccountingSettings = {
 	dailyJournalFilePattern: 'YYYY-MM-DD',
 	noteCssClass: '',
 	serifNumbers: true,
+	quickEntryMode: 'line',
 	budgetText: '',
 	incomeCategoriesText: '',
 	importIncome: false,

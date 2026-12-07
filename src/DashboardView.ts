@@ -14,7 +14,11 @@ import { spent, earned, entryKind, incomeCategory, incomeCategories } from './se
 const isSpending = (tx: TransactionRecord) => { const kind = entryKind(tx); return kind === 'expense' || kind === 'refund'; };
 import { TransactionData } from './services/AIService';
 import { isZh, tr } from './i18n';
-import { localDate, weekOf } from './services/dates';
+import { entryDateFor, localDate, weekOf } from './services/dates';
+import { QuickContext, QuickEntry, knownMethods, parseQuickEntry } from './services/quickEntry';
+import { learn } from './services/categorize';
+
+type QuickField = 'date' | 'amount' | 'currency' | 'category' | 'method' | 'description';
 
 /** Sample rows carry IDs with this prefix, so they can be removed together. */
 const DEMO_PREFIX = 'demo-sample-';
@@ -65,6 +69,9 @@ export class DashboardView extends ItemView {
     private selectedCats: Set<string> = new Set();
     private selectedPMs: Set<string> = new Set();
     private selectedUserId: string = 'all';
+    /** The entry panel stays open across re-renders, so one entry can follow another. */
+    private quickOpen = false;
+    private focusLineAfterRender = false;
 
     // Sorting
     sortColumn: string = 'date';
@@ -288,6 +295,10 @@ export class DashboardView extends ItemView {
         const gridContainer = container.createDiv({ cls: 'dashboard-grid' });
         await this.renderGrid(gridContainer, ctx);
         this.settleCharts();
+        if (this.focusLineAfterRender) {
+            this.focusLineAfterRender = false;
+            (container.querySelector('.aa-line-input') as HTMLInputElement | null)?.focus();
+        }
     }
 
     /**
@@ -350,8 +361,10 @@ export class DashboardView extends ItemView {
         const quickAddBtn = actions.createEl('button', { text: tr('Add', '记一笔'), cls: 'mod-cta', attr: { 'aria-label': tr('Quick entry', '快速录入') } });
         quickAddBtn.onclick = () => {
             const qf = container.querySelector('.quick-form-wrapper');
-            if (qf) qf.classList.toggle('is-hidden');
-            (qf?.querySelector('input[type="number"]') as HTMLInputElement | null)?.focus();
+            if (!qf) return;
+            this.quickOpen = qf.classList.toggle('is-hidden') === false;
+            const lineFirst = this.plugin.settings.quickEntryMode !== 'form';
+            (qf.querySelector(lineFirst ? '.aa-line-input' : 'input[type="number"]') as HTMLInputElement | null)?.focus();
         };
 
         // Tabs, scope and period
@@ -582,9 +595,10 @@ export class DashboardView extends ItemView {
     }
 
     private renderQuickForm(container: HTMLElement) {
-        // Quick Form Wrapper (same as before)
-        const quickFormWrapper = container.createDiv({ cls: 'quick-form-wrapper is-hidden' });
-        const qForm = quickFormWrapper.createDiv({ cls: 'quick-form-inline' });
+        const quickFormWrapper = container.createDiv({ cls: `quick-form-wrapper${this.quickOpen ? '' : ' is-hidden'}` });
+        const lineFirst = this.plugin.settings.quickEntryMode !== 'form';
+        const fillForm = this.renderLineEntry(quickFormWrapper, lineFirst);
+        const qForm = quickFormWrapper.createDiv({ cls: `quick-form-inline${lineFirst ? ' is-hidden' : ''}` });
         // Spending or money received; income is filed under "收入 / <category>" and paid into an account.
         let kind: 'expense' | 'income' = 'expense';
         const kindSeg = qForm.createDiv({ cls: 'ap-seg aa-quick-kind', attr: { role: 'radiogroup', 'aria-label': tr('Type', '类型') } });
@@ -660,8 +674,129 @@ export class DashboardView extends ItemView {
             }
 
             amountInput.value = ''; descInput.value = '';
+            this.quickOpen = true;
             await this.refresh();
         };
+
+        // The one-line entry hands what it read to these fields when the reader wants to fix one by hand.
+        fillForm.to = (entry, focus) => {
+            kind = 'expense'; applyKind();
+            dateInput.value = entry.date;
+            amountInput.value = entry.amount === null ? '' : String(entry.kind === 'refund' ? -entry.amount : entry.amount);
+            if (!Array.from(currInput.options).some(o => o.value === entry.currency)) currInput.createEl('option', { text: entry.currency, value: entry.currency });
+            currInput.value = entry.currency;
+            catInput.value = entry.category;
+            pmInput.value = entry.paymentMethod;
+            descInput.value = entry.description;
+            qForm.removeClass('is-hidden');
+            const target = { date: dateInput, amount: amountInput, currency: currInput, category: catInput, method: pmInput, description: descInput }[focus];
+            target.focus();
+        };
+    }
+
+    /**
+     * One line, read on this device as it is typed: "昨天 便利店午饭 680円 PayPay". Below it the entry is printed like a
+     * line on a receipt; Enter enters it and keeps the line open for the next one. Clicking a part opens the full form
+     * with everything filled in and that field focused.
+     */
+    private renderLineEntry(wrapper: HTMLElement, lineFirst: boolean): { to: (entry: QuickEntry, focus: QuickField) => void } {
+        const filler: { to: (entry: QuickEntry, focus: QuickField) => void } = { to: () => {} };
+        const line = wrapper.createDiv({ cls: 'aa-line-entry' });
+        const row = line.createDiv({ cls: 'aa-line-row' });
+        const input = row.createEl('input', {
+            type: 'text',
+            cls: 'aa-line-input',
+            attr: {
+                placeholder: tr('yesterday lunch 680 yen PayPay', '昨天 便利店午饭 680円 PayPay'),
+                'aria-label': tr('Write the entry in one line', '一句话记一笔'),
+                autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done'
+            }
+        });
+        const more = row.createEl('button', { cls: 'aa-link-btn aa-line-more', text: lineFirst ? tr('Each field', '逐项填写') : tr('One line', '一句话') });
+        const slip = line.createDiv({ cls: 'aa-slip is-empty', attr: { 'aria-live': 'polite' } });
+
+        const rows = this.allStats.flatMap(st => st.transactions);
+        let context: QuickContext | null = null;
+        const ctx = (): QuickContext => {
+            // Built on first keystroke, not on every render: it reads the whole ledger once.
+            if (!context) {
+                const memory = learn(rows.map(tx => ({ description: tx.description, category: tx.category })));
+                context = { today: localDate(), currency: this.plugin.settings.defaultInputCurrency || 'CNY', methods: knownMethods(rows), categories: memory.categories, memory };
+            }
+            return context;
+        };
+
+        let current: QuickEntry | null = null;
+        const part = (parent: HTMLElement, cls: string, text: string, focus: QuickField, missing = false) => {
+            const btn = parent.createEl('button', { cls: `aa-slip-part ${cls}${missing ? ' is-missing' : ''}`, text });
+            btn.onclick = () => { if (current) filler.to(current, focus); };
+            return btn;
+        };
+        const draw = () => {
+            slip.empty();
+            const text = input.value.trim();
+            slip.toggleClass('is-empty', !text);
+            if (!text) { current = null; return; }
+            const e = current = parseQuickEntry(text, ctx(), !isZh());
+            const top = slip.createDiv({ cls: 'aa-slip-top' });
+            part(top, 'aa-slip-date', `${e.date.slice(5, 7)}/${e.date.slice(8, 10)}`, 'date');
+            part(top, 'aa-slip-desc', e.description || tr('No description', '没写内容'), 'description', !e.description);
+            const amount = e.amount === null ? tr('Amount?', '金额？') : `${e.kind === 'refund' ? '−' : ''}${this.formatAmount(e.amount)} ${e.currency}`;
+            part(top, 'aa-slip-amt', amount, 'amount', e.amount === null);
+            const tags = slip.createDiv({ cls: 'aa-slip-tags' });
+            const cat = part(tags, 'aa-slip-tag', e.category || tr('Category?', '分类？'), 'category', !e.category);
+            if (e.categoryFrom === 'history') cat.createSpan({ cls: 'aa-slip-why', text: tr('as before', '照以前') });
+            if (e.kind === 'refund') tags.createSpan({ cls: 'aa-slip-tag is-refund', text: tr('Refund', '退款') });
+            part(tags, 'aa-slip-tag', e.paymentMethod || tr('Paid with?', '怎么付的？'), 'method', !e.paymentMethod);
+        };
+        input.addEventListener('input', draw);
+        input.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (isImeKey(e)) return;
+            if (e.key === 'Escape') { input.value = ''; draw(); return; }
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (!current) return;
+            if (current.amount === null) { slip.querySelector('.aa-slip-amt')?.addClass('is-shake'); return; }
+            void this.enterLine(current, input);
+        });
+        more.onclick = () => {
+            const form = wrapper.querySelector('.quick-form-inline');
+            const showForm = form?.hasClass('is-hidden') ?? false;
+            form?.toggleClass('is-hidden', !showForm);
+            more.setText(showForm ? tr('One line', '一句话') : tr('Each field', '逐项填写'));
+            this.plugin.settings.quickEntryMode = showForm ? 'form' : 'line';
+            void this.plugin.saveSettings();
+            if (showForm && current) filler.to(current, current.amount === null ? 'amount' : 'category');
+            else if (!showForm) input.focus();
+        };
+        return filler;
+    }
+
+    /** Enters what the line read; the line stays open and empty for the next entry. */
+    private async enterLine(entry: QuickEntry, input: HTMLInputElement) {
+        if (entry.amount === null) return;
+        input.disabled = true;
+        const amount = entry.kind === 'refund' ? -entry.amount : entry.amount;
+        const fx = await this.rateFor(amount, entry.currency, entry.date);
+        if (!fx) { input.disabled = false; return; }
+        const userId = this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser;
+        try {
+            await this.plugin.dataService.appendBatchToMonthlyReport(entry.date.slice(0, 7), [{
+                date: entry.date, description: entry.description, category: entry.category || '其他', amount, currency: entry.currency,
+                baseAmount: fx.baseAmount, rate: fx.rate, paymentMethod: entry.paymentMethod || '未分类'
+            }], userId);
+        } catch (error) {
+            new Notice((error as Error).message, 7000);
+            input.disabled = false;
+            return;
+        }
+        new Notice(tr(`Entered: ${entry.description || entry.category || ''} ${this.formatAmount(amount)} ${entry.currency}`, `已入账：${entry.description || entry.category || ''} ${this.formatAmount(amount)} ${entry.currency}`));
+        this.quickOpen = true;
+        this.focusLineAfterRender = true;
+        // Show the month the entry went into, so it can be seen at once.
+        const [y, m] = entry.date.split('-').map(Number);
+        if (this.chartScope === 'month' && y && m) this.currentDate = new Date(y, m - 1, 1);
+        await this.refresh();
     }
 
     private async renderGrid(dashboardGrid: HTMLElement, ctx: RenderContext) {
@@ -1509,14 +1644,8 @@ export class DashboardView extends ItemView {
                 const dateEntryInput = dateEntryTd.createEl('input', { type: 'date', cls: 'quick-add-date-input' });
 
                 // Set default date for Quick Add
-                let defaultAddDate = '';
-                if (this.chartScope === 'day') {
-                    defaultAddDate = displayDate;
-                } else if (this.chartScope === 'month') {
-                    defaultAddDate = `${displayDate}-01`;
-                } else {
-                    defaultAddDate = `${displayDate}-01-01`;
-                }
+                // Today when today is in the period on screen; the date column is hidden in this row, so a silent "1st of the month" would be wrong.
+                const defaultAddDate = entryDateFor(this.chartScope, displayDate, localDate());
                 dateEntryInput.value = defaultAddDate;
 
                 const descTd = addRow.createEl('td');
@@ -1545,7 +1674,8 @@ export class DashboardView extends ItemView {
                     const category = catInput.value || '其他';
                     const payment = payInput.value || '未分类';
                     const date = dateEntryInput.value || defaultAddDate;
-                    const currency = this.displayCurrency;
+                    // The row has no currency field: an entry is in the input currency, as everywhere else.
+                    const currency = this.plugin.settings.defaultInputCurrency || this.displayCurrency;
 
                     const fx = await this.rateFor(amount, currency, date);
                     if (!fx) return;
@@ -1561,7 +1691,7 @@ export class DashboardView extends ItemView {
                         baseAmount,
                         rate,
                         paymentMethod: payment
-                    }]);
+                    }], this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser);
 
                     new Notice(tr('Entry added.', '账目已添加'));
                     await this.refresh();
