@@ -14,6 +14,7 @@ import { spent, earned, entryKind, incomeCategory, incomeCategories } from './se
 const isSpending = (tx: TransactionRecord) => { const kind = entryKind(tx); return kind === 'expense' || kind === 'refund'; };
 import { TransactionData } from './services/AIService';
 import { isZh, tr } from './i18n';
+import { localDate, weekOf } from './services/dates';
 
 /** Sample rows carry IDs with this prefix, so they can be removed together. */
 const DEMO_PREFIX = 'demo-sample-';
@@ -619,7 +620,7 @@ export class DashboardView extends ItemView {
 
         const addBtn = qForm.createEl('button', { text: tr('Add', '添加'), cls: 'mod-cta' });
         addBtn.onclick = async () => {
-            const date = dateInput.value || new Date().toISOString().slice(0, 10);
+            const date = dateInput.value || localDate();
             const amount = parseFloat(amountInput.value || '0');
             const currency = currInput.value || this.plugin.settings.defaultInputCurrency;
             if (!amount || amount <= 0) return;
@@ -640,7 +641,7 @@ export class DashboardView extends ItemView {
                         yearMonth,
                         [{
                             date,
-                            description: descInput.value + ' (AA)' || 'AA',
+                            description: descInput.value ? `${descInput.value} (AA)` : 'AA',
                             category: catInput.value || '其他',
                             amount: splitAmount,
                             currency,
@@ -707,14 +708,13 @@ export class DashboardView extends ItemView {
         }
 
         // Today / this week (whole ledger)
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = localDate();
         const baseCur = this.plugin.settings.baseCurrency;
         const targetCur = this.displayCurrency;
         const allTx = this.allStats.flatMap(s => s.transactions);
         const todayTx = allTx.filter(t => t.date === todayStr);
-        const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
-        const weekEnd = new Date(weekStart); weekEnd.setDate(weekStart.getDate() + 7);
-        const weekTx = allTx.filter(t => { const d = new Date(t.date); return d >= weekStart && d < weekEnd; });
+        const week = weekOf();
+        const weekTx = allTx.filter(t => t.date >= week.start && t.date <= week.end);
         const [todayTotal, weekTotal] = await Promise.all([
             Promise.all(todayTx.map(t => this.plugin.fxService.convert(spent(t), baseCur, targetCur, t.date))).then(arr => arr.reduce((a, b) => a + b, 0)),
             Promise.all(weekTx.map(t => this.plugin.fxService.convert(spent(t), baseCur, targetCur, t.date))).then(arr => arr.reduce((a, b) => a + b, 0))
