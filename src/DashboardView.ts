@@ -298,7 +298,7 @@ export class DashboardView extends ItemView {
         this.settleCharts();
         if (this.focusLineAfterRender) {
             this.focusLineAfterRender = false;
-            (container.querySelector('.aa-line-input') as HTMLInputElement | null)?.focus();
+            container.querySelector<HTMLInputElement>('.aa-line-input')?.focus();
         }
     }
 
@@ -365,7 +365,7 @@ export class DashboardView extends ItemView {
             if (!qf) return;
             this.quickOpen = qf.classList.toggle('is-hidden') === false;
             const lineFirst = this.plugin.settings.quickEntryMode !== 'form';
-            (qf.querySelector(lineFirst ? '.aa-line-input' : 'input[type="number"]') as HTMLInputElement | null)?.focus();
+            qf.querySelector<HTMLInputElement>(lineFirst ? '.aa-line-input' : 'input[type="number"]')?.focus();
         };
 
         // Tabs, scope and period
