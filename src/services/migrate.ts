@@ -42,7 +42,10 @@ export function migrateSettings(raw: unknown, defaults: AccountingSettings): Acc
     const s = { ...defaults, ...input } as AccountingSettings & LegacyAi;
     s.users = Array.isArray(input.users) ? input.users.map(user => ({ ...user })) : defaults.users.map(user => ({ ...user }));
     s.recurring = Array.isArray(input.recurring) ? input.recurring.map(item => ({ ...item })) : [];
-    s.drafts = Array.isArray(input.drafts) ? input.drafts.map(draft => ({ ...draft, rows: draft.rows.map(row => ({ ...row })) })) : [];
+    // A draft without rows (a hand-edited or half-synced settings file) is dropped instead of stopping the plugin from loading.
+    s.drafts = Array.isArray(input.drafts)
+        ? input.drafts.filter(draft => draft && Array.isArray(draft.rows)).map(draft => ({ ...draft, rows: draft.rows.map(row => ({ ...row })) }))
+        : [];
     if (typeof s.budgetText !== 'string') s.budgetText = '';
 
     if (Array.isArray(input.aiServices)) {

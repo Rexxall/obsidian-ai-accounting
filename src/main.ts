@@ -21,7 +21,7 @@ import { moveKeys } from "./services/migrate";
 import { isZh, tr } from "./i18n";
 import { decodeStatement, readStatement } from "./services/statement";
 import { Origin, fromHistory, learn } from "./services/categorize";
-import { entryKind, guessIncomeCategory, incomeCategories } from "./services/ledger";
+import { entryKind, guessIncomeCategory, incomeCategories, withDraftIds } from "./services/ledger";
 import { registerBasesViewWhenReady } from "./basesSupport";
 import { LEDGER_VIEW_ID, ledgerViewRegistration } from "./LedgerBasesView";
 import { withCssClass } from "./services/noteClass";
@@ -551,7 +551,7 @@ export default class AccountingPlugin extends Plugin {
 			const image = this.embeddedImages(file, text, false)[0];
 			preview = image ? { imageSrc: this.app.vault.getResourcePath(image) } : { text: text.slice(0, 1200) };
 		}
-		const result = await new ReviewImportModal(this.app, draft.rows, userName, draft.source, preview, tr('AI draft', 'AI 草稿'), {
+		const result = await new ReviewImportModal(this.app, withDraftIds(draft.rows, draft.hash), userName, draft.source, preview, tr('AI draft', 'AI 草稿'), {
 			duplicates: await this.findDuplicates(draft.rows),
 			onDiscard: async () => { await this.discardDraft(draft.id); new Notice(tr('Draft discarded. The original file is kept.', '已丢弃草稿，原始文件保留。')); },
 			onKeep: async rows => { draft.rows = rows; await this.saveSettings(); }

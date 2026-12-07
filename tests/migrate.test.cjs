@@ -87,3 +87,8 @@ test('older addresses map to built-in providers: Gemini OpenAI-compatible become
  assert.deepEqual(plain(s.aiServices.map(e=>e.ai)),[{provider:'gemini',model:'gemini-3.8-flash'},{provider:'ollama',model:'llama3.2-vision'},{provider:'kimi',model:'',secretName:'ai-accounting-endpoint-k'},{provider:'zhipu',model:'glm-5.3-flash'}]);
  assert.equal(s.aiServices[1].vision,false);
 });
+
+test('a draft without rows is dropped instead of stopping the plugin from loading',()=>{
+ const s=migrateSettings({drafts:[{id:'broken'},{id:'ok',rows:[{date:'2026-12-01',amount:1}]}]},defaults);
+ assert.deepEqual(s.drafts.map(d=>d.id),['ok']);
+});

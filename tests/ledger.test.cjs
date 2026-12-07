@@ -78,3 +78,10 @@ test('pie charts leave out categories where refunds outweigh spending and list t
  await service.updateMonthlyFileVisuals(file);const text=contents.get(file.path);
  assert.doesNotMatch(text,/"交通出行" : -/);assert.doesNotMatch(text,/"EPOS" : -/);assert.match(text,/"餐饮美食" : 1000\.00/);assert.match(text,/未画进饼图：交通出行 `-3000\.00 JPY`/);
 });
+
+test('draft rows get IDs from their place in the draft, so entering them in two goes never collides',()=>{
+ const rows=[{description:'coffee'},{description:'ticket'},{description:'kept',id:'own'}];
+ const ids=ledger.withDraftIds(rows,'a'.repeat(64)).map(r=>r.id);
+ assert.deepEqual(ids,['a'.repeat(32)+'-0','a'.repeat(32)+'-1','own']);
+ assert.equal(rows[0].id,undefined,'the draft itself is not changed');
+});

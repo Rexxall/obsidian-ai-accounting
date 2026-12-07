@@ -111,3 +111,12 @@ export function guessIncomeCategory(text: string, names: string[] = DEFAULT_INCO
     const hit = INCOME_GUESSES.find(([pattern, name]) => pattern.test(text) && names.includes(name));
     return incomeCategory(hit?.[1] ?? names[names.length - 1] ?? '');
 }
+
+/**
+ * Draft rows with an ID from their place in the draft, so entering some rows now and the rest later never gives two
+ * rows the same ID (which would make the second one look already entered). Rows that already have an ID keep it.
+ */
+export function withDraftIds<T extends { id?: string }>(rows: T[], hash: string): T[] {
+    const stem = hash.slice(0, 32);
+    return rows.map((row, index) => (row.id ? row : { ...row, id: `${stem}-${index}` }));
+}
