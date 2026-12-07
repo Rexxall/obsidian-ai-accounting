@@ -9,3 +9,10 @@ export function weekOf(d: Date = new Date()): { start: string, end: string } {
     const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
     return { start: localDate(start), end: localDate(end) };
 }
+
+/** The date a new entry gets in a period view: today when today falls in the period on screen, else its first day. */
+export function entryDateFor(scope: 'day' | 'month' | 'year' | string, period: string, today: string): string {
+    if (scope === 'day') return period;
+    if (today.startsWith(period)) return today;
+    return scope === 'month' ? `${period}-01` : `${period}-01-01`;
+}
