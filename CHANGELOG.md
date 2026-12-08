@@ -11,6 +11,7 @@
 - The add row at the end of the ledger dates an entry today when today is in the period on screen (it used to write the 1st of the month), uses the default input currency and records the member being viewed.
 - An AI draft entered in two goes enters every row; a draft saved without rows no longer stops the plugin from loading.
 - *Split evenly* with no description writes `AA` instead of ` (AA)`.
+- The chart cards stay inside a narrow pane instead of running past its right edge.
 
 ## 0.10.1
 
