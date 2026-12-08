@@ -419,8 +419,8 @@ export default class AccountingPlugin extends Plugin {
 	 * Reads a statement on this device, files each row by how the same shop was filed before, asks the AI service only
 	 * about the rows left over, and opens the review. Nothing is written until the review is confirmed.
 	 */
-	async importStatement(name: string, bytes: ArrayBuffer) {
-		const statement = readStatement(decodeStatement(bytes), this.settings.defaultInputCurrency);
+	async importStatement(name: string, bytes: ArrayBuffer, flip = false) {
+		const statement = readStatement(decodeStatement(bytes), this.settings.defaultInputCurrency, '', { flip });
 		if (!statement.rows.length && !statement.incomeRows.length) {
 			new Notice(tr(`No transactions found in ${name}. Export the statement as CSV with a date and an amount column.`, `${name} 里没找到交易。请导出带日期和金额两列的 CSV 账单。`), 8000);
 			return;
@@ -492,7 +492,9 @@ export default class AccountingPlugin extends Plugin {
 		const reviewed = await new ReviewImportModal(this.app, rows, userName, name, { text: summary }, tr('Statement draft', '账单草稿'), {
 			duplicates: await this.findDuplicates(rows),
 			suggested,
-			leftOut
+			leftOut,
+			// One signed amount column: if spending and money in came out the wrong way round, read it again flipped.
+			...(statement.signed ? { onFlip: () => { void this.importStatement(name, bytes, !flip); } } : {})
 		}).review();
 		if (!reviewed?.length) return;
 		try {

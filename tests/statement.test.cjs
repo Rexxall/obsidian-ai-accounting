@@ -123,3 +123,79 @@ test('income rows are kept aside with positive amounts, for the import to enter 
  const g=readStatement(generic,'USD');assert.deepEqual(plain(g.incomeRows.map(r=>[r.description,r.amount])),[['PAYROLL',2000]]);
  assert.ok([a,w,b,g].every(s=>s.rows.every(r=>!s.incomeRows.includes(r))),'income never lands among the spending rows');
 });
+
+// Which way one signed amount column runs. Every row made up.
+test('a bank export with more deposits than withdrawals still reads deposits as money in',()=>{
+ // A running balance, as most bank exports have.
+ const bank='Date,Description,Amount,Balance\n2026-11-01,TRANSFER FROM SAVINGS,30000,130000\n2026-11-03,SIDE JOB,12000,142000\n2026-11-08,GIFT FROM FAMILY,5000,147000\n2026-11-12,HARUKAZE MART,-2400,144600\n';
+ const s=readStatement(bank,'JPY');
+ assert.equal(s.signFrom,'balance');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['HARUKAZE MART',2400]]);
+ assert.equal(s.income,3);
+ // No balance, but pay is among the positives.
+ const words=readStatement('Date,Description,Amount\n2026-11-01,PAYROLL NOVEMBER,250000\n2026-11-03,TRANSFER IN,12000\n2026-11-12,HARUKAZE MART,-2400\n','JPY');
+ assert.equal(words.signFrom,'words');
+ assert.deepEqual(plain(words.rows.map(r=>[r.description,r.amount])),[['HARUKAZE MART',2400]]);
+ assert.equal(words.income,2);
+});
+test('a running balance decides the sign, oldest first or newest first',()=>{
+ const oldest='Date,Description,Amount,Balance\n2026-11-01,DEPOSIT,250000,300000\n2026-11-02,MIDORI CAFE,-650,299350\n2026-11-05,POINT BACK,1200,300550\n2026-11-09,TRANSFER IN,8000,308550\n';
+ const a=readStatement(oldest,'JPY');
+ assert.equal(a.signFrom,'balance');
+ assert.deepEqual(plain(a.rows.map(r=>[r.description,r.amount])),[['MIDORI CAFE',650]]);
+ assert.equal(a.income,3);
+ const newest=['Date,Description,Amount,Balance',...oldest.trim().split('\n').slice(1).reverse()].join('\n');
+ const b=readStatement(newest,'JPY');
+ assert.equal(b.signFrom,'balance');
+ assert.deepEqual(plain(b.rows.map(r=>[r.description,r.amount])),[['MIDORI CAFE',650]]);
+ const jp='取引日,摘要,金額,残高\n2026/11/01,フリコミ,30000,80000\n2026/11/02,カード,-1500,78500\n2026/11/04,フリコミ,2000,80500\n';
+ const j=readStatement(jp,'CNY');
+ assert.equal(j.signFrom,'balance');
+ assert.deepEqual(plain(j.rows.map(r=>[r.amount,r.currency])),[[1500,'JPY']]);
+});
+test('a card export with a refund still reads charges as spending, with or without the word refund',()=>{
+ const named='Date,Description,Amount\n2026-11-02,SAKURA BAKERY,480\n2026-11-20,REFUND SAKURA BAKERY,-480\n2026-11-21,RETURN UMI SHOES,-3200\n2026-11-22,CREDIT ADJUSTMENT,-100\n';
+ const s=readStatement(named,'JPY');
+ assert.equal(s.signFrom,'words');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['SAKURA BAKERY',480],['REFUND SAKURA BAKERY',-480],['RETURN UMI SHOES',-3200],['CREDIT ADJUSTMENT',-100]]);
+ assert.equal(s.income,0);
+ // 利用金額 names a card statement; refunds outnumbering charges do not turn it round.
+ const jp='利用日,利用店名・商品名,利用金額\n2026/11/02,ツキ書店,1200\n2026/11/05,ツキ書店,-1200\n2026/11/06,ほしぞら薬局,-300\n';
+ const j=readStatement(jp,'CNY');
+ assert.equal(j.signFrom,'card');
+ assert.deepEqual(plain(j.rows.map(r=>r.amount)),[1200,-1200,-300]);
+ assert.equal(j.income,0);
+});
+test('a file of spending only: positive charges or negative withdrawals, both spending',()=>{
+ const pos=readStatement('Date,Description,Amount\n2026-11-01,A,100\n2026-11-02,B,200\n','JPY');
+ assert.deepEqual(plain(pos.rows.map(r=>r.amount)),[100,200]);assert.equal(pos.income,0);assert.equal(pos.signed,true);
+ const neg=readStatement('Date,Description,Amount\n2026-11-01,A,-100\n2026-11-02,B,-200\n','JPY');
+ assert.deepEqual(plain(neg.rows.map(r=>r.amount)),[100,200]);assert.equal(neg.income,0);
+});
+test('with nothing to go on the count decides, and flip reads the file the other way round',()=>{
+ const plainFile='Date,Description,Amount\n2026-11-01,NAMI CO,30000\n2026-11-03,YAMA CO,12000\n2026-11-12,HARUKAZE MART,-2400\n';
+ const s=readStatement(plainFile,'JPY');
+ assert.equal(s.signFrom,'count');
+ assert.deepEqual(plain(s.rows.map(r=>r.amount)),[30000,12000,-2400]);
+ const f=readStatement(plainFile,'JPY','',{flip:true});
+ assert.equal(f.flipped,true);
+ assert.deepEqual(plain(f.rows.map(r=>[r.description,r.amount])),[['HARUKAZE MART',2400]]);
+ assert.deepEqual(plain(f.incomeRows.map(r=>r.amount)),[30000,12000]);
+ const back=readStatement('Date,Description,Amount\n2026-11-01,A,100\n','JPY','',{flip:true});
+ assert.deepEqual(plain(back.incomeRows.map(r=>r.amount)),[100]);
+ const sm=readStatement(smbc,'JPY','',{flip:true});
+ assert.equal(sm.flipped,undefined,'separate columns are never flipped');assert.equal(sm.signed,undefined);
+});
+test('a direction column in Japanese or English says which way each row went',()=>{
+ const jp='取引日,取引区分,摘要,金額\n2026/11/01,入金,キュウリョウ,200000\n2026/11/02,出金,ATM,10000\n2026/11/03,振込出金,ヤチン,70000\n';
+ const j=readStatement(jp,'CNY');
+ assert.deepEqual(plain(j.rows.map(r=>[r.description,r.amount,r.hint])),[['ATM',10000,''],['ヤチン',70000,'']]);
+ assert.equal(j.income,1);
+ const en='Date,Description,Type,Amount\n2026-11-01,PAYCHECK,CREDIT,1500\n2026-11-02,KAZE CAFE,DEBIT,4.5\n';
+ const e=readStatement(en,'USD');
+ assert.deepEqual(plain(e.rows.map(r=>[r.description,r.amount,r.hint])),[['KAZE CAFE',4.5,'']]);
+ assert.equal(e.income,1);
+ const both='年月日,取引区分,お引出し,お預入れ,お取り扱い内容\n2026/11/01,振込,,5000,ヒカリ\n2026/11/02,カード,800,,ミナト\n';
+ const b=readStatement(both,'CNY');
+ assert.deepEqual(plain(b.rows.map(r=>[r.description,r.amount])),[['ミナト',800]]);assert.equal(b.income,1);
+});

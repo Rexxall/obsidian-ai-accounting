@@ -25,6 +25,21 @@ export interface Statement {
     skipped: number;
     /** Which kind of file it looked like, for the review title. */
     source: 'alipay' | 'wechat' | 'bank' | 'card' | 'generic';
+    /**
+     * For a file with one signed amount column: what told which sign is spending. 'balance' (the running balance moves
+     * with the amounts), 'card' (a card statement's 利用金額), 'words' (the side refunds and pay are on) or 'count'
+     * (more negative rows than positive: a guess). Absent when the file says it in its own columns.
+     */
+    signFrom?: 'balance' | 'card' | 'words' | 'count';
+    /** One signed amount column, so the review can offer to read it the other way round. */
+    signed?: boolean;
+    /** True when the rows were read with the signs turned round, as asked for. */
+    flipped?: boolean;
+}
+
+export interface ReadOptions {
+    /** Read a signed amount column the other way round from what the file seemed to say. */
+    flip?: boolean;
 }
 
 /** UTF-8 first; Alipay and older WeChat exports are GB18030, Japanese banks Shift_JIS. */
@@ -73,14 +88,15 @@ const COLUMNS = {
     date: ['交易时间', '交易创建时间', '交易日期', '记账日期', '入账日期', '日期', '年月日', '取引日', '利用日', 'ご利用日', '日付', '取扱日', 'date', 'transaction date', 'posted date', 'posting date'],
     counterparty: ['交易对方', 'payee', 'merchant', 'counterparty'],
     item: ['商品说明', '商品', '摘要', '内容', 'お取り扱い内容', 'お取引内容', '取引内容', '利用店名・商品名', 'ご利用店名', '利用店名', 'ご利用先', 'description', 'details', 'memo'],
-    amount: ['金额', '金额(元)', '金额（元）', '交易金额', '利用金額', 'ご利用金額', 'ご利用金額（円）', '支払総額', 'amount'],
+    amount: ['金额', '金额(元)', '金额（元）', '交易金额', '金額', '取引金額', 'お取引金額', '利用金額', 'ご利用金額', 'ご利用金額（円）', '支払総額', 'amount'],
     debit: ['支出', '支出金额', 'お引出し', 'お引き出し', '出金', '出金金額', '引出額', '支払金額', 'debit', 'withdrawal', 'withdrawals'],
     credit: ['收入', '收入金额', 'お預入れ', 'お預け入れ', '入金', '入金金額', '預入額', 'credit', 'deposit', 'deposits'],
-    direction: ['收/支', '收支', '收/支/其他', 'type'],
+    direction: ['收/支', '收支', '收/支/其他', '入出金区分', '取引区分', '入出区分', '借贷', '借/贷', 'type', 'debit/credit', 'cr/dr', 'transaction type'],
     currency: ['币种', '币种代码', '通貨', 'currency'],
     method: ['收/付款方式', '支付方式', '支払方法', '支払い方法', 'payment method', 'account'],
     status: ['交易状态', '当前状态', 'status'],
-    hint: ['交易分类', 'category']
+    hint: ['交易分类', 'category'],
+    balance: ['余额', '账户余额', '可用余额', '残高', '差引残高', 'balance', 'running balance']
 };
 type Column = keyof typeof COLUMNS;
 
@@ -94,6 +110,8 @@ export function mapColumns(header: string[]): Record<Column, number> {
         const names = COLUMNS[key].map(clean);
         map[key] = cells.findIndex(cell => names.includes(cell));
     }
+    // A label column (取引区分) beside separate withdrawal and deposit columns adds nothing: the columns say it.
+    if (map.direction !== -1 && map.amount === -1 && map.debit !== -1) map.direction = -1;
     // "支出" and "收入" are amount columns in bank files but values of 收/支 in Alipay and WeChat.
     if (map.direction !== -1) { map.debit = -1; map.credit = -1; }
     return map;
@@ -143,10 +161,51 @@ function sourceOf(header: string[], map: Record<Column, number>): Statement['sou
     return 'generic';
 }
 
+/** A direction cell that says money went out, or came in. Alipay's 不计收支 says neither: a transfer. */
+const OUT = /支出|expense|^debit$|^dr$|出金|支払|引出|振込出金/i;
+const IN = /收入|income|^credit$|^cr$|入金|預入|振込入金/i;
+
+/** Within a cent: statement amounts and balances are written to two places. */
+const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
+
+/**
+ * Which way a single signed amount column runs, from what the file shows rather than from a count. Mature importers do
+ * not guess here: Actual Budget has a "Flip amount" switch, beancount's csvbase an `Amount(negate=True)` column, the
+ * Firefly III importer an "amount negated" role or a separate debit/credit indicator column. A card statement (利用金額) lists
+ * charges; where a file has a running balance the sign can be read off it; then the side refunds and pay are on; only
+ * then the old count, which the review can flip.
+ */
+export function signOf(amounts: (number | null)[], balances: (number | null)[], texts: string[], card: boolean): { spendingIsNegative: boolean, from: NonNullable<Statement['signFrom']> } | null {
+    const nonzero = amounts.filter((a): a is number => a !== null && a !== 0);
+    if (!nonzero.some(a => a < 0)) return null; // all positive: a list of charges, the plain reading
+    // The balance after each row: positive amounts that raise it are money in, so spending is negative.
+    let inflow = 0, outflow = 0;
+    for (let i = 1; i < amounts.length; i++) {
+        const [b0, b1, a0, a1] = [balances[i - 1], balances[i], amounts[i - 1], amounts[i]];
+        if (b0 == null || b1 == null) continue;
+        // Oldest first: this row moved the balance from the last one. Newest first: the last row moved it from this one.
+        if (a1 != null && a1 !== 0) { if (same(b1 - b0, a1)) inflow++; else if (same(b1 - b0, -a1)) outflow++; }
+        if (a0 != null && a0 !== 0) { if (same(b0 - b1, a0)) inflow++; else if (same(b0 - b1, -a0)) outflow++; }
+    }
+    // 利用金額 on a card statement is what was charged; its negatives are refunds. Checked before the balance, which on
+    // a card is the amount owed and rises with spending.
+    if (card) return { spendingIsNegative: false, from: 'card' };
+    if (inflow !== outflow && Math.max(inflow, outflow) >= 2) return { spendingIsNegative: inflow > outflow, from: 'balance' };
+    // Refunds and pay sit on the side money comes in on.
+    const inSigns = amounts.map((a, i) => (a && MONEY_IN.test(texts[i] ?? '') ? Math.sign(a) : 0)).filter(Boolean);
+    const up = inSigns.filter(x => x > 0).length, down = inSigns.filter(x => x < 0).length;
+    if (up !== down) return { spendingIsNegative: up > down, from: 'words' };
+    const negatives = nonzero.filter(a => a < 0).length;
+    return { spendingIsNegative: negatives >= nonzero.length - negatives, from: 'count' };
+}
+
+/** Words of money coming in: a refund, pay, interest. */
+const MONEY_IN = /退款|返金|返品|refund|給料|給与|賞与|工资|薪|salary|payroll|paycheck|利息|interest/i;
+
 const SKIP_STATUS = /关闭|失败|取消|撤销|closed|failed|cancel/i;
 const REFUND = /退款|返金|返品|refund/i;
 
-export function readStatement(text: string, defaultCurrency: string, defaultMethod = ''): Statement {
+export function readStatement(text: string, defaultCurrency: string, defaultMethod = '', options: ReadOptions = {}): Statement {
     const rows = parseCsv(text);
     const headerIndex = findHeader(rows);
     const empty: Statement = { rows: [], income: 0, incomeRows: [], skipped: 0, source: 'generic' };
@@ -155,18 +214,27 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     const map = mapColumns(header);
     const source = sourceOf(header, map);
     // Japanese banks and cards write in yen without a currency column.
-    const japanese = header.some(name => /[ぁ-んァ-ヶ]|利用|円/.test(name));
+    const japanese = header.some(name => /[ぁ-んァ-ヶ]|利用|円|金額|残高|取引/.test(name));
     const cell = (row: string[], key: Column) => (map[key] === -1 ? '' : row[map[key]] ?? '');
     const body = rows.slice(headerIndex + 1).filter(row => row.length > 1 && !/^[-—=]+$/.test(row[0] ?? ''));
 
-    // With one signed amount column, a file where negative amounts are at least as common as positive ones writes
-    // spending as negative (bank style); a file of mostly positive amounts lists charges, and its few negatives are
-    // refunds (card style). A card export with one refund must not turn every charge into income.
+    // One signed amount column: spending written as negative (bank style) or as positive (card style, negatives are
+    // refunds). A card export with one refund must not turn every charge into income, nor a bank file with more
+    // deposits than withdrawals turn every deposit into spending. See signOf.
     const signed = map.amount !== -1 && map.direction === -1 && map.debit === -1;
-    const signs = signed ? body.map(row => Math.sign(parseAmount(cell(row, 'amount')) ?? 0)) : [];
-    const spendingIsNegative = signed && signs.some(s => s < 0) && signs.filter(s => s < 0).length >= signs.filter(s => s > 0).length;
+    const sign = signed ? signOf(
+        body.map(row => parseAmount(cell(row, 'amount'))),
+        body.map(row => parseAmount(cell(row, 'balance'))),
+        body.map(row => `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
+        source === 'card'
+    ) : null;
+    const flip = signed && !!options.flip;
+    const spendingIsNegative = (sign?.spendingIsNegative ?? false) !== flip;
 
     const out: Statement = { rows: [], income: 0, incomeRows: [], skipped: 0, source };
+    if (signed) out.signed = true;
+    if (sign) out.signFrom = sign.from;
+    if (flip) out.flipped = true;
     for (const row of body) {
         const date = normalizeDate(cell(row, 'date'));
         if (!date || SKIP_STATUS.test(cell(row, 'status'))) { out.skipped++; continue; }
@@ -177,14 +245,14 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             const value = parseAmount(cell(row, 'amount'));
             const dir = cell(row, 'direction');
             if (value === null) { out.skipped++; continue; }
-            if (/收入|income/i.test(dir)) {
+            if (IN.test(dir)) {
                 // A refund shows up as income with the word in the status or item; anything else is income.
                 if (REFUND.test(`${cell(row, 'status')} ${cell(row, 'item')}`)) amount = -Math.abs(value);
                 else { amount = Math.abs(value); income = true; }
             } else {
                 amount = Math.abs(value);
                 // WeChat and Alipay mark moves between your own accounts as neither income nor spending.
-                transfer = !/支出|expense/i.test(dir);
+                transfer = !OUT.test(dir);
             }
         } else if (map.debit !== -1) {
             const debit = parseAmount(cell(row, 'debit'));
