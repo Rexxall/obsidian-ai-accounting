@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **One-line entry (off by default).** Turn on *Settings → Appearance → One-line entry* and *Add* opens one line: type `yesterday lunch 680 yen PayPay` and the entry is printed below it like a line on a receipt, with date, description, amount and currency, category and payment method. Enter enters it and keeps the line open for the next one; Esc clears it. Click any part to open the full form with everything filled in, or switch to it with *Each field*. Everything is read on this device: no AI service, no network. Categories follow how the same shop was filed before in your ledger. With the setting off, *Add* opens the same form as before.
+- **Month in review.** The Charts tab in month view starts with a card comparing this month with the last (the same number of days while the month is still running, and in amounts rather than a percentage when one large bill would make it meaningless), the three categories that moved most (click one to open its subcategories), the three largest entries, and, with a monthly budget, what is left and how much that is per remaining day.
+- Pie slices are ordered largest first and take the same colours as *Where it went*, so a category has one colour on the tab.
+- **Statements with one signed amount column read the right way round.** The sign is taken from the file instead of from counting rows: a card statement (`利用金額`) lists charges; a running balance (`Balance`, `残高`, `余额`) shows which way money moved; then the side refunds and pay are on. Only when none of these is there does the old count decide. A bank file with more deposits than withdrawals no longer has every deposit entered as spending, and a card file with refunds keeps its charges as spending. The review offers *Spending and income swapped? Flip* for these files.
+- Statements: a direction column (`取引区分`, `入出金区分`, `Type` with `Debit` / `Credit`) decides each row, and Japanese files headed `金額` and `残高` are read in yen.
+- *Today* and *This week* follow the calendar on this device; before, a Monday entry could drop out of the week and *Today* could count yesterday in the early hours.
+- The add row at the end of the ledger dates an entry today when today is in the period on screen (it used to write the 1st of the month), uses the default input currency and records the member being viewed.
+- An AI draft entered in two goes enters every row; a draft saved without rows no longer stops the plugin from loading.
+- *Split evenly* with no description writes `AA` instead of ` (AA)`.
+
 ## 0.10.1
 
 - **Report a problem** and **Suggest a feature** at the bottom of the settings open the plugin's GitHub issue form with the plugin version, Obsidian version and operating system filled in. Nothing from your vault, settings or keys goes into the link.
