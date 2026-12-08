@@ -71,8 +71,8 @@ export interface AccountingSettings {
 	noteCssClass: string;
 	/** The period total on the dashboard in Didot italic: the plugin's one signature detail. */
 	serifNumbers: boolean;
-	/** How "Add" opens: one line read on this device, or the field-by-field form. */
-	quickEntryMode: 'line' | 'form';
+	/** "Add" opens one line read on this device, with the field-by-field form one click away. Off: the form alone. */
+	oneLineEntry: boolean;
 	// Planning
 	/** One budget per line, "分类 金额", in the report currency. */
 	budgetText: string;
@@ -101,7 +101,7 @@ export const DEFAULT_SETTINGS: AccountingSettings = {
 	dailyJournalFilePattern: 'YYYY-MM-DD',
 	noteCssClass: '',
 	serifNumbers: true,
-	quickEntryMode: 'line',
+	oneLineEntry: false,
 	budgetText: '',
 	incomeCategoriesText: '',
 	importIncome: false,
@@ -198,6 +198,7 @@ export class AccountingSettingTab extends PluginSettingTab {
 				heading: tr('Appearance', '外观'),
 				items: [
 					{ name: tr('Note CSS class', '笔记样式类'), desc: tr('Added to ledger pages for your own CSS snippet.', '写进账本的 cssclasses，给你的 CSS 片段用。'), aliases: ['css', 'cssclasses'], control: { type: 'text', key: 'noteCssClass', placeholder: tr('For example ledger-note', '例如 ledger-note') } },
+					{ name: tr('One-line entry', '一句话记一笔'), desc: tr('"Add" opens one line, such as "yesterday lunch 680 yen PayPay".', '“记一笔”先出一行，例如“昨天 午饭 680円 PayPay”。'), aliases: ['quick', 'line', '快速', '一句话'], control: { type: 'toggle', key: 'oneLineEntry' } },
 					{ name: tr('Serif numbers', '数字用衬线'), desc: tr('The period total in Didot italic.', '期间合计用 Didot 斜体。'), aliases: ['font', 'Didot', '字体', '衬线'], control: { type: 'toggle', key: 'serifNumbers' } },
 				]
 			},
@@ -333,7 +334,7 @@ export class AccountingSettingTab extends PluginSettingTab {
 		else if (typeof value === 'string' && field !== 'budgetText' && field !== 'name') next = value.trim();
 		writePath(s, key, next);
 		await this.plugin.saveSettings();
-		if (field === 'budgetText' || field === 'serifNumbers') this.plugin.refreshDashboards();
+		if (field === 'budgetText' || field === 'serifNumbers' || field === 'oneLineEntry') this.plugin.refreshDashboards();
 		// Names and summaries show on list entries.
 		if (['name', 'description', 'amount', 'day', 'currency', 'enabled', 'folder'].includes(field)) this.update();
 	}

@@ -92,3 +92,10 @@ test('a draft without rows is dropped instead of stopping the plugin from loadin
  const s=migrateSettings({drafts:[{id:'broken'},{id:'ok',rows:[{date:'2026-12-01',amount:1}]}]},defaults);
  assert.deepEqual(s.drafts.map(d=>d.id),['ok']);
 });
+test('"Add" opens the field-by-field form unless the one-line entry is turned on',()=>{
+ const C=class{};
+ const {DEFAULT_SETTINGS}=require('./load.cjs').load('src/settings.ts',{PluginSettingTab:C,SettingPage:C,Setting:C,Modal:C,Plugin:C,ItemView:C,Component:C,apiVersion:'1',Platform:{}});
+ assert.equal(DEFAULT_SETTINGS.oneLineEntry,false,'new installs');
+ assert.equal(migrateSettings(v081,DEFAULT_SETTINGS).oneLineEntry,false,'upgrades from a version without the setting');
+ assert.equal(migrateSettings({...v081,oneLineEntry:true},DEFAULT_SETTINGS).oneLineEntry,true,'turned on stays on');
+});

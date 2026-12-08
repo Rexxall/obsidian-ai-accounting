@@ -73,6 +73,8 @@ export class DashboardView extends ItemView {
     /** The entry panel stays open across re-renders, so one entry can follow another. */
     private quickOpen = false;
     private focusLineAfterRender = false;
+    /** With the one-line entry on: whether the line or the full form is shown. Not saved; the setting decides on open. */
+    private lineFirst = true;
 
     // Sorting
     sortColumn: string = 'date';
@@ -362,10 +364,15 @@ export class DashboardView extends ItemView {
         const quickAddBtn = actions.createEl('button', { text: tr('Add', '记一笔'), cls: 'mod-cta', attr: { 'aria-label': tr('Quick entry', '快速录入') } });
         quickAddBtn.onclick = () => {
             const qf = container.querySelector('.quick-form-wrapper');
+            if (!this.plugin.settings.oneLineEntry) {
+                // The field-by-field form, as it has always opened.
+                if (qf) qf.classList.toggle('is-hidden');
+                (qf?.querySelector('input[type="number"]') as HTMLInputElement | null)?.focus();
+                return;
+            }
             if (!qf) return;
             this.quickOpen = qf.classList.toggle('is-hidden') === false;
-            const lineFirst = this.plugin.settings.quickEntryMode !== 'form';
-            qf.querySelector<HTMLInputElement>(lineFirst ? '.aa-line-input' : 'input[type="number"]')?.focus();
+            qf.querySelector<HTMLInputElement>(this.lineFirst ? '.aa-line-input' : 'input[type="number"]')?.focus();
         };
 
         // Tabs, scope and period
@@ -596,10 +603,11 @@ export class DashboardView extends ItemView {
     }
 
     private renderQuickForm(container: HTMLElement) {
-        const quickFormWrapper = container.createDiv({ cls: `quick-form-wrapper${this.quickOpen ? '' : ' is-hidden'}` });
-        const lineFirst = this.plugin.settings.quickEntryMode !== 'form';
-        const fillForm = this.renderLineEntry(quickFormWrapper, lineFirst);
-        const qForm = quickFormWrapper.createDiv({ cls: `quick-form-inline${lineFirst ? ' is-hidden' : ''}` });
+        // Off by default: then "Add" opens the field-by-field form alone, and closes on the next render, as before.
+        const oneLine = this.plugin.settings.oneLineEntry;
+        const quickFormWrapper = container.createDiv({ cls: `quick-form-wrapper${oneLine ? ' aa-has-line' : ''}${oneLine && this.quickOpen ? '' : ' is-hidden'}` });
+        const fillForm = oneLine ? this.renderLineEntry(quickFormWrapper) : null;
+        const qForm = quickFormWrapper.createDiv({ cls: `quick-form-inline${oneLine && this.lineFirst ? ' is-hidden' : ''}` });
         // Spending or money received; income is filed under "收入 / <category>" and paid into an account.
         let kind: 'expense' | 'income' = 'expense';
         const kindSeg = qForm.createDiv({ cls: 'ap-seg aa-quick-kind', attr: { role: 'radiogroup', 'aria-label': tr('Type', '类型') } });
@@ -675,12 +683,12 @@ export class DashboardView extends ItemView {
             }
 
             amountInput.value = ''; descInput.value = '';
-            this.quickOpen = true;
+            if (oneLine) this.quickOpen = true;
             await this.refresh();
         };
 
         // The one-line entry hands what it read to these fields when the reader wants to fix one by hand.
-        fillForm.to = (entry, focus) => {
+        if (fillForm) fillForm.to = (entry, focus) => {
             kind = 'expense'; applyKind();
             dateInput.value = entry.date;
             amountInput.value = entry.amount === null ? '' : String(entry.kind === 'refund' ? -entry.amount : entry.amount);
@@ -690,6 +698,8 @@ export class DashboardView extends ItemView {
             pmInput.value = entry.paymentMethod;
             descInput.value = entry.description;
             qForm.removeClass('is-hidden');
+            this.lineFirst = false;
+            quickFormWrapper.querySelector('.aa-line-more')?.setText(tr('One line', '一句话'));
             const target = { date: dateInput, amount: amountInput, currency: currInput, category: catInput, method: pmInput, description: descInput }[focus];
             target.focus();
         };
@@ -700,7 +710,7 @@ export class DashboardView extends ItemView {
      * line on a receipt; Enter enters it and keeps the line open for the next one. Clicking a part opens the full form
      * with everything filled in and that field focused.
      */
-    private renderLineEntry(wrapper: HTMLElement, lineFirst: boolean): { to: (entry: QuickEntry, focus: QuickField) => void } {
+    private renderLineEntry(wrapper: HTMLElement): { to: (entry: QuickEntry, focus: QuickField) => void } {
         const filler: { to: (entry: QuickEntry, focus: QuickField) => void } = { to: () => {} };
         const line = wrapper.createDiv({ cls: 'aa-line-entry' });
         const row = line.createDiv({ cls: 'aa-line-row' });
@@ -713,7 +723,7 @@ export class DashboardView extends ItemView {
                 autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done'
             }
         });
-        const more = row.createEl('button', { cls: 'aa-link-btn aa-line-more', text: lineFirst ? tr('Each field', '逐项填写') : tr('One line', '一句话') });
+        const more = row.createEl('button', { cls: 'aa-link-btn aa-line-more', text: this.lineFirst ? tr('Each field', '逐项填写') : tr('One line', '一句话') });
         const slip = line.createDiv({ cls: 'aa-slip is-empty', attr: { 'aria-live': 'polite' } });
 
         const rows = this.allStats.flatMap(st => st.transactions);
@@ -765,8 +775,7 @@ export class DashboardView extends ItemView {
             const showForm = form?.hasClass('is-hidden') ?? false;
             form?.toggleClass('is-hidden', !showForm);
             more.setText(showForm ? tr('One line', '一句话') : tr('Each field', '逐项填写'));
-            this.plugin.settings.quickEntryMode = showForm ? 'form' : 'line';
-            void this.plugin.saveSettings();
+            this.lineFirst = !showForm;
             if (showForm && current) filler.to(current, current.amount === null ? 'amount' : 'category');
             else if (!showForm) input.focus();
         };
@@ -998,10 +1007,12 @@ export class DashboardView extends ItemView {
             const col = cols.createDiv({ cls: 'aa-review-col' });
             col.createDiv({ cls: 'aa-review-cap', text: tr('Moved most', '变化最大') });
             for (const c of review.changes) {
-                const line = col.createDiv({ cls: 'ap-line aa-review-row' });
-                line.createSpan({ cls: 'ap-grow', text: c.category });
+                const line = col.createDiv({ cls: 'ap-line aa-review-row is-link', attr: { role: 'button', tabindex: '0' } });
+                line.createSpan({ cls: 'ap-grow aa-review-desc', text: c.category });
                 line.createSpan({ cls: `aa-review-amt ${c.delta > 0 ? 'is-up' : 'is-down'}`, text: `${c.delta > 0 ? '↑' : '↓'} ${fmt(Math.abs(c.delta))}` });
-                line.onclick = () => { this.selectedPrimaryCategory = c.category; void this.render(); };
+                const open = () => { this.selectedPrimaryCategory = c.category; void this.render(); };
+                line.onclick = open;
+                line.onkeydown = (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } };
             }
         }
         if (review.largest.length) {
