@@ -9,7 +9,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-dark.svg">
-  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in AI Accounting: a made-up convenience store receipt in a note; sample rows in the month's ledger; spending by category as a chart.">
+  <img src="assets/readme/demo-light.svg" width="100%" alt="Three steps in AI Accounting: a made-up convenience store receipt; sample rows in the month's ledger; spending by category as a ring chart, largest slice first.">
 </picture>
 
 ## Start in three steps
@@ -57,16 +57,16 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 
 <img src="docs/screenshots/review.jpg" width="900" alt="Review dialog: the receipt photo next to two drafted rows, lunch and stationery, one opened to its type, date, category, amount, currency and payment method">
 
-*Every AI result is a draft. Mark a row as expense, refund or transfer, fix what was misread, leave a row out, then enter the rest.*
+*Every AI result is a draft. Mark a row as expense, refund, transfer or income, fix what was misread, leave a row out, then enter the rest.*
 
 - <b>Refunds and transfers</b>. A refund is a negative amount in the original category. A transfer between your own accounts (top-ups, card repayments) uses the top-level category *Transfer* (转账); it stays in the list but is not counted as spending.
 - <b>Duplicate warning</b>. A drafted row with the same date, currency and amount as a row already in the ledger is marked *Maybe already entered* and opens by itself, so you can leave it out.
 - <b>Drafts wait for you</b>. If you close the dialog, the draft is listed on the ledger under *To review*. The same receipt processed again reuses its draft instead of being sent to the AI a second time.
 - <b>Progress, Cancel and Retry</b>. While a receipt is read, a notice shows the step and which service is answering. *Cancel* stops waiting and drops the reply; on failure the notice says why (no key, key rejected, out of balance, model not found, no reply in time) and offers *Retry*, or *Open settings* when nothing is set up.
-- <b>Statements from your bank or payment app</b>. *Import a bank or payment app statement (CSV)*, or right-click a CSV in the vault. Alipay, WeChat Pay, Japanese bank and card exports and plain Date / Description / Amount files are read on this device: dates and amounts come from the file, never from AI. Income rows are listed with a category guessed on this device and start left out; one button enters them all. Refunds and moves between your own accounts are recognised. For a file with one signed amount column, the direction comes from the file itself (a card statement's charge column, a running balance, or a direction column); if spending and income still come out swapped, *Flip* in the review turns them round. Each row is filed the way you filed the same shop before; only the rest go to your AI service, and only their description, amount, currency and the statement's own category. AI-suggested categories are marked in the review, and nothing is entered until you confirm.
+- <b>Statements from your bank or payment app</b>. *Import a bank or payment app statement (CSV)*, or right-click a CSV in the vault. Alipay, WeChat Pay, Japanese bank and card exports and plain Date / Description / Amount files are read on this device: dates and amounts come from the file, never from AI. Income rows are listed with a category guessed on this device and start left out; one button enters them all. Refunds and moves between your own accounts are recognised. For a file with one signed amount column, the direction comes from the file itself (a card statement's charge column, a running balance, or which side refunds and pay fall on); if spending and income still come out swapped, *Flip* in the review turns them round. Each row is filed the way you filed the same shop before; only the rest go to your AI service, and only their description, amount, currency and the statement's own category. AI-suggested categories are marked in the review, and nothing is entered until you confirm.
 - <b>Income</b>. *Add* switches between *Expense* and *Income*: pick an income category (`收入 / 工资`, `收入 / 利息与理财` …) and the account it was paid into. Income sits in the same monthly table, and the dashboard shows it with what is left over next to the period's spending. Spending totals, charts and budgets still count spending only.
 - <b>Multi-currency</b>. Each row keeps its original amount and currency, the rate and the amount in your report currency. When no rate can be fetched (offline, or a currency the rate service does not list), you type it in, starting from the last rate seen.
-- <b>One-line entry</b>. Turn on *Settings → Appearance → One-line entry* and *Add* opens one line: type `yesterday lunch 680 yen PayPay` and it is printed below like a receipt line, with date, amount, category and payment method. Enter enters it. It is read on this device, with categories taken from how you filed the same shop before; no AI service is involved.
+- <b>One-line entry</b>. Turn on *Settings → Appearance → One-line entry* and *Add* opens one line: type `yesterday lunch 680 yen PayPay` and it is printed below like a receipt line, with date, amount, category and payment method. Enter enters it. It is read on this device, with the category taken from how you filed the same shop before, or from a word in the line; no AI service is involved.
 - <b>Quick entry, split bills, members</b>. Enter a row by hand; split a bill evenly between members; give each member their own ledger folder and inbox.
 
 <b>Reviewing and planning</b>
@@ -75,7 +75,7 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 
 *Charts follow your theme. Click a category for its subcategories.*
 
-- <b>Month in review</b>. The Charts tab opens with this month against the last (the same number of days while the month is running), the three categories that moved most, the three largest entries and, with a budget, what is left per remaining day.
+- <b>Month in review</b>. In month view, the Charts tab puts the month against the one before under the period total (the same number of days while the month is running), with the three categories that moved most, the three largest entries and, with a whole-month budget, what is left per remaining day.
 - Ledger grouped by day, search and filters, edit and delete (delete asks twice), rename a category across the ledger, CSV export, optional copy to daily notes. In a narrow pane or on a phone, tap a row to edit it.
 - **Monthly budgets** per category, with bars on the ledger page: orange from 80%, red when over.
 - <b>Ledger view for Bases</b>. In a base of monthly ledgers (or any notes with an amount), switch the view to *Ledger*: the total, the average and one bar per note in your report currency, with a subtotal for each group when the base is grouped, for example by member folder. Monthly ledgers are picked up by their `total_expense`. With Bases turned off nothing changes.
@@ -98,7 +98,7 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 - <b>Providers</b>: OpenAI, Anthropic and Gemini first, then DeepSeek, OpenRouter, Qwen, Kimi, Zhipu GLM, SiliconFlow, Ollama, LM Studio and any OpenAI-compatible server (set its address under *Advanced*).
 - <b>One key for every plugin</b>. Keys are picked from Obsidian's Keychain under a shared name per provider (`openai-api-key` …), so a key saved once works in every plugin that uses it.
 - **Check** asks the provider which models the key can use, without a generation request, and shows the balance where the provider offers one (DeepSeek, OpenRouter, SiliconFlow, Kimi). The model menu puts recommended picks first; the refresh button reloads the full list.
-- <b>Claude Code and Codex on this computer</b> can file statement rows. They read text only, so receipt photos go to the next service.
+- <b>Claude Code and Codex on this computer</b> can read note text and file statement rows. They read text only, so receipt photos go to the next service.
 - <b>Reads images</b>: turn it off for models that do not accept pictures. Image receipts skip services without it.
 - If a service fails, the error names it and the next step: no key, key rejected, out of quota, model missing, timed out, offline.
 
