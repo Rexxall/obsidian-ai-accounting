@@ -15,7 +15,7 @@
 ## Start in three steps
 
 1. Install **AI Accounting** from *Settings → Community plugins → Browse*, enable it and click the pie-chart icon in the left ribbon.
-2. In <b>Settings → AI Accounting → AI services → Add service</b>, choose a service and your key, then click <b>Test</b>.
+2. In <b>Settings → AI Accounting → AI services → Add service</b>, choose a provider and a key from Obsidian's Keychain, then click <b>Check</b>.
 3. Open a note with a receipt photo and run <b>AI Accounting: Read the current note into the ledger</b>.
 
 No AI yet? Click **Add** to record by hand, or **Load samples** on the empty ledger.
@@ -38,7 +38,7 @@ In Obsidian desktop, enable **Settings → General → Command line interface**.
 1. Install and enable <b>AI Accounting</b>, then click the pie-chart icon in the left ribbon.
 2. On an empty ledger, click <b>Load samples</b>. Three made-up rows appear (a purchase, a fare and a refund), marked as samples; **Remove samples** deletes them.
 3. Click **Add** to record your own expense by hand. No AI service is needed for that, or for charts, budgets and CSV export.
-4. To read receipts, open <b>Settings → AI Accounting → AI services → Add service</b>. DeepSeek is suggested first; pick another service if you like, choose your key, then click <b>Test</b>.
+4. To read receipts, open <b>Settings → AI Accounting → AI services → Add service</b>. A new service starts on OpenAI; pick another provider if you like, choose a key from Obsidian's Keychain, then click <b>Check</b>.
 
 </details>
 
@@ -47,7 +47,7 @@ In Obsidian desktop, enable **Settings → General → Command line interface**.
 
 Turn receipt photos and notes into a multi-currency Markdown ledger. The AI drafts each entry, you check it, then it is saved.
 
-<img src="docs/screenshots/hero.jpg" width="900" alt="The ledger for October: rows grouped by day, the month's total, budget bars and where the money went">
+<img src="docs/screenshots/hero.jpg" width="900" alt="The ledger for December: rows grouped by day with a member badge, the period total, budget bars with Transport over budget, and where the money went">
 
 - <b>Reads receipts and notes for you</b>. Drop a photo or a note into an inbox folder, or run a command on the current note; receipts embedded in the note are read too. An AI service fills in date, shop, category, amount, currency and payment method.
 - <b>Never writes a guess straight into your books</b>. Every result waits as a draft until you check it. Closing the dialog keeps the draft; nothing is entered until you confirm.
@@ -55,7 +55,7 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 
 <b>Recording</b>
 
-<img src="docs/screenshots/review.jpg" width="900" alt="Review dialog: four drafted rows, one marked Transfer, one Refund, one missing its date">
+<img src="docs/screenshots/review.jpg" width="900" alt="Review dialog: the receipt photo next to two drafted rows, lunch and stationery, one opened to its type, date, category, amount, currency and payment method">
 
 *Every AI result is a draft. Mark a row as expense, refund or transfer, fix what was misread, leave a row out, then enter the rest.*
 
@@ -63,17 +63,19 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 - <b>Duplicate warning</b>. A drafted row with the same date, currency and amount as a row already in the ledger is marked *Maybe already entered* and opens by itself, so you can leave it out.
 - <b>Drafts wait for you</b>. If you close the dialog, the draft is listed on the ledger under *To review*. The same receipt processed again reuses its draft instead of being sent to the AI a second time.
 - <b>Progress, Cancel and Retry</b>. While a receipt is read, a notice shows the step and which service is answering. *Cancel* stops waiting and drops the reply; on failure the notice says why (no key, key rejected, out of balance, model not found, no reply in time) and offers *Retry*, or *Open settings* when nothing is set up.
-- <b>Statements from your bank or payment app</b>. *Import a bank or payment app statement (CSV)*, or right-click a CSV in the vault. Alipay, WeChat Pay, Japanese bank and card exports and plain Date / Description / Amount files are read on this device: dates and amounts come from the file, never from AI. Income rows are listed with a category guessed on this device and start left out; one button enters them all. Refunds and moves between your own accounts are recognised. Each row is filed the way you filed the same shop before; only the rest go to your AI service, and only their description, amount, currency and the statement's own category. AI-suggested categories are marked in the review, and nothing is entered until you confirm.
+- <b>Statements from your bank or payment app</b>. *Import a bank or payment app statement (CSV)*, or right-click a CSV in the vault. Alipay, WeChat Pay, Japanese bank and card exports and plain Date / Description / Amount files are read on this device: dates and amounts come from the file, never from AI. Income rows are listed with a category guessed on this device and start left out; one button enters them all. Refunds and moves between your own accounts are recognised. For a file with one signed amount column, the direction comes from the file itself (a card statement's charge column, a running balance, or a direction column); if spending and income still come out swapped, *Flip* in the review turns them round. Each row is filed the way you filed the same shop before; only the rest go to your AI service, and only their description, amount, currency and the statement's own category. AI-suggested categories are marked in the review, and nothing is entered until you confirm.
 - <b>Income</b>. *Add* switches between *Expense* and *Income*: pick an income category (`收入 / 工资`, `收入 / 利息与理财` …) and the account it was paid into. Income sits in the same monthly table, and the dashboard shows it with what is left over next to the period's spending. Spending totals, charts and budgets still count spending only.
 - <b>Multi-currency</b>. Each row keeps its original amount and currency, the rate and the amount in your report currency. When no rate can be fetched (offline, or a currency the rate service does not list), you type it in, starting from the last rate seen.
+- <b>One-line entry</b>. Turn on *Settings → Appearance → One-line entry* and *Add* opens one line: type `yesterday lunch 680 yen PayPay` and it is printed below like a receipt line, with date, amount, category and payment method. Enter enters it. It is read on this device, with categories taken from how you filed the same shop before; no AI service is involved.
 - <b>Quick entry, split bills, members</b>. Enter a row by hand; split a bill evenly between members; give each member their own ledger folder and inbox.
 
 <b>Reviewing and planning</b>
 
-<img src="docs/screenshots/charts.jpg" width="900" alt="Charts: spending by category, monthly trend, payment methods">
+<img src="docs/screenshots/charts.jpg" width="900" alt="Charts tab: December so far, 57% more than the same 9 days of November, the categories that moved most, the largest entries and the budget left per day; below, spending by category and the monthly trend">
 
 *Charts follow your theme. Click a category for its subcategories.*
 
+- <b>Month in review</b>. The Charts tab opens with this month against the last (the same number of days while the month is running), the three categories that moved most, the three largest entries and, with a budget, what is left per remaining day.
 - Ledger grouped by day, search and filters, edit and delete (delete asks twice), rename a category across the ledger, CSV export, optional copy to daily notes. In a narrow pane or on a phone, tap a row to edit it.
 - **Monthly budgets** per category, with bars on the ledger page: orange from 80%, red when over.
 - <b>Ledger view for Bases</b>. In a base of monthly ledgers (or any notes with an amount), switch the view to *Ledger*: the total, the average and one bar per note in your report currency, with a subtotal for each group when the base is grouped, for example by member folder. Monthly ledgers are picked up by their `total_expense`. With Bases turned off nothing changes.
@@ -89,14 +91,16 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 <details>
 <summary><b>AI services</b></summary>
 
-<img src="docs/screenshots/ai-settings.jpg" width="900" alt="Settings for one AI service: service, address, model, model list, reads images, key, test connection">
+<img src="docs/screenshots/ai-settings.jpg" width="900" alt="Settings for one AI service: provider, API key with Link and Check, model menu with recommended picks, on, reads images, name">
 
-*Service, address, model and key are separate. Test tells you exactly what is wrong.*
+*Pick a provider and a key, then Check.*
 
-- <b>Presets</b>: DeepSeek (default), Qwen (Alibaba Model Studio), SiliconFlow, Kimi, Zhipu GLM, Google Gemini, OpenAI, and any other OpenAI-compatible or local server.
-- **Model list** asks the service which models your key can use, without a generation request. Model names change often; pick from the list rather than typing.
-- <b>Reads images</b>: turn it on only for models that accept pictures. Image receipts skip services without it.
-- **Test connection** first checks the model list, then sends one very short request (a few tokens). Generation costs depend on your service and model.
+- <b>Providers</b>: OpenAI, Anthropic and Gemini first, then DeepSeek, OpenRouter, Qwen, Kimi, Zhipu GLM, SiliconFlow, Ollama, LM Studio and any OpenAI-compatible server (set its address under *Advanced*).
+- <b>One key for every plugin</b>. Keys are picked from Obsidian's Keychain under a shared name per provider (`openai-api-key` …), so a key saved once works in every plugin that uses it.
+- **Check** asks the provider which models the key can use, without a generation request, and shows the balance where the provider offers one (DeepSeek, OpenRouter, SiliconFlow, Kimi). The model menu puts recommended picks first; the refresh button reloads the full list.
+- <b>Claude Code and Codex on this computer</b> can file statement rows. They read text only, so receipt photos go to the next service.
+- <b>Reads images</b>: turn it off for models that do not accept pictures. Image receipts skip services without it.
+- If a service fails, the error names it and the next step: no key, key rejected, out of quota, model missing, timed out, offline.
 
 </details>
 
@@ -114,17 +118,17 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 |---|---|---|
 | The receipt image or note text you process, and the images that note embeds | The AI services you set up, in the order listed | When you run the command, or as soon as a file lands in an inbox folder |
 | Currency pair and date (nothing else) | `frankfurter.app` | When a row's currency differs from the report currency |
-| A request for the model list, then a tiny "reply with ok" request | The service you are testing | Only when you click **Test** (or <b>Fetch list</b>, which sends only the model-list request) |
+| A request for the model list, and one for the balance where the provider has one | The provider you are checking | Only when you click **Check** or refresh the model list |
 
 The plugin makes no other network requests.
 
-- **API keys** live in Obsidian's secret storage on this device. The plugin's settings file keeps only the key's name, so keys are not synced with your vault: on a new device, choose the key again in settings.
+- **API keys** live in Obsidian's Keychain on this device. The plugin's settings file keeps only the key's name, so keys are not synced with your vault: on a new device, save the key in that device's Keychain.
 - **Ledgers, drafts and settings** stay in your vault (`Finances/Ledger YYYY-MM.md`, or `账本 YYYY-MM.md` with a Chinese interface, and the plugin's `data.json`). The prefix keeps a ledger from sharing its name with a monthly note.
 - <b>Inbox folders send right away</b>. While an inbox folder is set, every image or text file put in it goes to the AI service at once. Leave the folder setting blank to turn this off.
 - <b>Statement imports send little</b>. Dates, account numbers, balances, order numbers and income never leave the device. Rows your ledger already knows are not sent; for the rest, the AI service gets the description, amount, currency and the statement's own category.
 - <b>Several services may see one receipt</b>. If the first service fails, the next enabled one is tried. Keep only services you trust in the list.
-- **Diagnostics** (the copy button next to **Test** ) contain the service, address, model, step and error, but no key and no ledger content.
-- <b>Clipboard</b>: that copy button is the plugin's only use of the clipboard. It writes the diagnostics when you click it, and the plugin never reads the clipboard.
+- **Report a problem** and **Suggest a feature** at the bottom of the settings open a GitHub issue form with the plugin version, Obsidian version and operating system filled in; nothing from your vault, settings or keys goes into the link.
+- The plugin never reads or writes the clipboard.
 
 </details>
 
@@ -167,6 +171,8 @@ The plugin makes no other network requests.
 <summary><b>Development and changelog</b></summary>
 
 Build commands, generated styles, CI, releases and issue reporting: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+<b>0.10.1</b>: *Report a problem* and *Suggest a feature* in settings open a prefilled issue form; modals keep readable text in dark themes.
 
 <b>0.10.0</b>: record income next to spending, by hand or from statements; the dashboard shows income and what is left over; pie charts leave out categories where refunds outweigh spending; settings fit phones.
 
