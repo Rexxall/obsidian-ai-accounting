@@ -1,12 +1,12 @@
 Copy the prompt for your problem into your AI coding assistant, replacing `<vault>` with your vault folder.
 
-## The AI service test fails
+## Check fails for an AI service
 
 ```text
-AI Accounting's Test connection fails. Help me find and fix the cause.
+AI Accounting's Check fails for an AI service. Help me find and fix the cause.
 You may inspect and change only <vault>/.obsidian/plugins/ai-accounting/. If needed, read only the note I name. Do not access other plugins or notes, or change any note. Stop and ask before deleting anything.
-Ask me for the diagnostics from the copy button beside Test, without requesting a key value. Check the enabled service, provider, address, model and selected key name. Keys live in Obsidian secret storage on this device; have me select the key in settings. Check the plugin’s request and error handling for a missing or rejected key, balance or quota, an unknown model, rate limiting, a timeout or an unreachable endpoint. Do not reset data.json or the service list.
-To confirm the fix, have me press Test for the same service. It should finish with a successful connection message. I will run this check because it sends a short request that may use provider quota. If it fails, report the remaining diagnostic error.
+Ask me for the status the API key row shows after I click Check, without requesting a key value. Check the enabled service, provider, address, model and selected key name. Keys live in Obsidian's Keychain on this device; have me pick the key in settings. Check the plugin’s request and error handling for a missing or rejected key, balance or quota, an unknown model, rate limiting, a timeout or an unreachable endpoint. Do not reset data.json or the service list.
+To confirm the fix, have me click Check for the same service. It should list the models the key can use, and the balance where the provider offers one. Check asks only for the model list and the balance, so it uses no quota. If it fails, report the message that remains.
 ```
 
 ## Receipt images are not read
