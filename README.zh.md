@@ -1,19 +1,15 @@
 <p align="right"><a href="README.md">English</a> · <a href="README.ja.md">日本語</a></p>
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/icon-dark.svg"><img src="assets/readme/icon-light.svg" width="96" height="96" alt="AI Accounting 图标"></picture></p>
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.svg">
-  <img src="assets/readme/hero-zh-light.svg" width="100%" alt="AI Accounting（AI 记账）：拍一张小票，核对两行，就进了账本。一张便利店小票变成两行草稿：饭团和绿茶、本子和圆珠笔，各带分类，等你确认入账。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="AI Accounting：进去一张小票，出来一笔核对过的账。一张长小票上印着这个月的账本，合计 780 日元。">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/ai-accounting"><b>在 Obsidian 里安装</b></a> · <a href="https://rexxall.github.io/ai-accounting/">看它怎么用</a></p>
 
-<img src="assets/readme/demo.webp" width="100%" alt="识别一篇带小票照片的笔记：AI 在小票旁起草两行，吃的和文具；核对后入账，出现在这个月的账本里。">
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-zh-dark.svg">
-  <img src="assets/readme/cards-zh-light.svg" width="100%" alt="不核对不入账：每份草稿都等你确认。纯 Markdown：每月一张表，归你所有。哪种币都行：原币保留，自动换算。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-zh-dark.svg">
+  <img src="assets/readme/demo-zh-light.svg" width="100%" alt="AI Accounting 三步：笔记里一张虚构的便利店小票；这个月账本里的示例行；按分类的花销环形图，最大的一块排第一。">
 </picture>
 
 ## 三步上手

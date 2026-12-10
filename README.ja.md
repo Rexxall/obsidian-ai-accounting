@@ -1,19 +1,15 @@
 <p align="right"><a href="README.md">English</a> · <a href="README.zh.md">中文</a></p>
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/icon-dark.svg"><img src="assets/readme/icon-light.svg" width="96" height="96" alt="AI Accounting のアイコン"></picture></p>
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-  <img src="assets/readme/hero-light.svg" width="100%" alt="AI Accounting：レシートを撮り、2 行を確認して記帳します。コンビニのレシートから、おにぎりと緑茶、ノートとペンの下書きを作り、分類を付けて確認を待ちます。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-ja-dark.png">
+  <img src="assets/readme/hero-ja-light.png" width="100%" alt="AI Accounting：レシートを入れると、確認済みの記帳になる。今月の帳簿が印字された長いレシート。合計は 780 円。">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/ai-accounting"><b>Obsidian からインストール</b></a> · <a href="https://rexxall.github.io/ai-accounting/">使い方を見る</a></p>
 
-<img src="assets/readme/demo.webp" width="100%" alt="レシート写真を含むノートを読み取り、写真の横に食費と文具の 2 行の下書きを表示します。確認して記帳すると、その月の帳簿に反映されます。">
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/cards-dark.svg">
-  <img src="assets/readme/cards-light.svg" width="100%" alt="下書きは確認してから記帳します。帳簿は月ごとの Markdown の表です。支払った通貨と金額を残し、集計用の通貨に換算します。">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/demo-ja-dark.svg">
+  <img src="assets/readme/demo-ja-light.svg" width="100%" alt="AI Accounting の 3 ステップ：架空のコンビニのレシートが入ったノート。その月の帳簿に入ったサンプルの行。カテゴリ別の支出のドーナツグラフ。いちばん大きい項目が先頭。">
 </picture>
 
 ## 3 ステップで始める
