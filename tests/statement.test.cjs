@@ -172,19 +172,44 @@ test('a file of spending only: positive charges or negative withdrawals, both sp
  const neg=readStatement('Date,Description,Amount\n2026-11-01,A,-100\n2026-11-02,B,-200\n','JPY');
  assert.deepEqual(plain(neg.rows.map(r=>r.amount)),[100,200]);assert.equal(neg.income,0);
 });
-test('with nothing to go on the count decides, and flip reads the file the other way round',()=>{
- const plainFile='Date,Description,Amount\n2026-11-01,NAMI CO,30000\n2026-11-03,YAMA CO,12000\n2026-11-12,HARUKAZE MART,-2400\n';
+test('with nothing else to go on, negatives are spending as in 0.10.1, and flip reads the file the other way round',()=>{
+ // More deposits than withdrawals and no balance: 0.10.1 read the deposits as money in, and so does this.
+ const plainFile='Date,Description,Amount\n2026-11-01,NAMI CO,30000\n2026-11-03,YAMA CO,12000\n2026-11-05,SORA CO,5000\n2026-11-08,UMI CO,8000\n2026-11-12,HARUKAZE MART,-2400\n';
  const s=readStatement(plainFile,'JPY');
- assert.equal(s.signFrom,'count');
- assert.deepEqual(plain(s.rows.map(r=>r.amount)),[30000,12000,-2400]);
+ assert.equal(s.signFrom,'negatives');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['HARUKAZE MART',2400]]);
+ assert.deepEqual(plain(s.incomeRows.map(r=>r.amount)),[30000,12000,5000,8000]);
  const f=readStatement(plainFile,'JPY','',{flip:true});
  assert.equal(f.flipped,true);
- assert.deepEqual(plain(f.rows.map(r=>[r.description,r.amount])),[['HARUKAZE MART',2400]]);
- assert.deepEqual(plain(f.incomeRows.map(r=>r.amount)),[30000,12000]);
+ assert.deepEqual(plain(f.rows.map(r=>r.amount)),[30000,12000,5000,8000,-2400]);
+ assert.equal(f.income,0);
  const back=readStatement('Date,Description,Amount\n2026-11-01,A,100\n','JPY','',{flip:true});
  assert.deepEqual(plain(back.incomeRows.map(r=>r.amount)),[100]);
  const sm=readStatement(smbc,'JPY','',{flip:true});
  assert.equal(sm.flipped,undefined,'separate columns are never flipped');assert.equal(sm.signed,undefined);
+});
+test('a type column whose values are not money in or out (Card payment, ATM, 振込) leaves the sign to decide, as in 0.10.1',()=>{
+ const en='Date,Transaction Type,Description,Amount\n2026-11-01,Card payment,KAZE CAFE,-12.50\n2026-11-02,Faster payment,RENT,-400\n2026-11-25,Faster payment,ACME LTD PAYROLL,2000\n';
+ const e=readStatement(en,'GBP');
+ // What 0.10.1 read: two payments as spending, the pay as income; none of them a transfer.
+ assert.deepEqual(plain(e.rows.map(r=>[r.description,r.amount,r.hint])),[['KAZE CAFE',12.5,''],['RENT',400,'']]);
+ assert.deepEqual(plain(e.incomeRows.map(r=>[r.description,r.amount])),[['ACME LTD PAYROLL',2000]]);
+ assert.equal(e.signed,true,'the review offers Flip for these rows');
+ const ef=readStatement(en,'GBP','',{flip:true});
+ assert.deepEqual(plain(ef.rows.map(r=>r.amount)),[-12.5,-400,2000]);
+ const jp='取引日,取引区分,摘要,金額,残高\n2026/11/01,振込,キュウリョウ,200000,300000\n2026/11/02,カード,ミナト,-1500,298500\n2026/11/03,ATM,ATM,-10000,288500\n';
+ const j=readStatement(jp,'CNY');
+ assert.deepEqual(plain(j.rows.map(r=>[r.description,r.amount,r.currency,r.hint])),[['ミナト',1500,'JPY',''],['ATM',10000,'JPY','']]);
+ assert.deepEqual(plain(j.incomeRows.map(r=>r.description)),['キュウリョウ']);
+ // Words that do say which way still decide.
+ const mixed=readStatement('Date,Type,Description,Amount\n2026-11-01,DEBIT,A,5\n2026-11-02,ATM,B,-20\n','USD');
+ assert.deepEqual(plain(mixed.rows.map(r=>[r.description,r.amount])),[['A',5],['B',20]]);
+});
+test('a Traditional Chinese 金額 column without a currency column is not read as yen',()=>{
+ const s=readStatement('日期,摘要,金額\n2026/11/01,便利商店,-120\n2026/11/02,薪水,30000\n','TWD');
+ assert.deepEqual(plain(s.rows.map(r=>r.currency)),['TWD']);
+ // Japanese words in the header still mean yen.
+ assert.equal(readStatement('取引日,摘要,金額\n2026/11/02,カード,-1500\n','CNY').rows[0].currency,'JPY');
 });
 test('a direction column in Japanese or English says which way each row went',()=>{
  const jp='取引日,取引区分,摘要,金額\n2026/11/01,入金,キュウリョウ,200000\n2026/11/02,出金,ATM,10000\n2026/11/03,振込出金,ヤチン,70000\n';

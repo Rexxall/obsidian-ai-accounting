@@ -27,10 +27,10 @@ export interface Statement {
     source: 'alipay' | 'wechat' | 'bank' | 'card' | 'generic';
     /**
      * For a file with one signed amount column: what told which sign is spending. 'balance' (the running balance moves
-     * with the amounts), 'card' (a card statement's 利用金額), 'words' (the side refunds and pay are on) or 'count'
+     * with the amounts), 'card' (a card statement's 利用金額), 'words' (the side refunds and pay are on) or 'negatives'
      * (more negative rows than positive: a guess). Absent when the file says it in its own columns.
      */
-    signFrom?: 'balance' | 'card' | 'words' | 'count';
+    signFrom?: 'balance' | 'card' | 'words' | 'negatives';
     /** One signed amount column, so the review can offer to read it the other way round. */
     signed?: boolean;
     /** True when the rows were read with the signs turned round, as asked for. */
@@ -164,6 +164,8 @@ function sourceOf(header: string[], map: Record<Column, number>): Statement['sou
 /** A direction cell that says money went out, or came in. Alipay's 不计收支 says neither: a transfer. */
 const OUT = /支出|expense|^debit$|^dr$|出金|支払|引出|振込出金/i;
 const IN = /收入|income|^credit$|^cr$|入金|預入|振込入金/i;
+/** Neither in nor out: Alipay's 不计收支. */
+const NEITHER = /不计收支|不計收支/;
 
 /** Within a cent: statement amounts and balances are written to two places. */
 const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
@@ -173,7 +175,7 @@ const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
  * not guess here: Actual Budget has a "Flip amount" switch, beancount's csvbase an `Amount(negate=True)` column, the
  * Firefly III importer an "amount negated" role or a separate debit/credit indicator column. A card statement (利用金額) lists
  * charges; where a file has a running balance the sign can be read off it; then the side refunds and pay are on; only
- * then the old count, which the review can flip.
+ * then negatives as spending, as 0.10.1 did, which the review can flip.
  */
 export function signOf(amounts: (number | null)[], balances: (number | null)[], texts: string[], card: boolean): { spendingIsNegative: boolean, from: NonNullable<Statement['signFrom']> } | null {
     const nonzero = amounts.filter((a): a is number => a !== null && a !== 0);
@@ -195,8 +197,10 @@ export function signOf(amounts: (number | null)[], balances: (number | null)[], 
     const inSigns = amounts.map((a, i) => (a && MONEY_IN.test(texts[i] ?? '') ? Math.sign(a) : 0)).filter(Boolean);
     const up = inSigns.filter(x => x > 0).length, down = inSigns.filter(x => x < 0).length;
     if (up !== down) return { spendingIsNegative: up > down, from: 'words' };
-    const negatives = nonzero.filter(a => a < 0).length;
-    return { spendingIsNegative: negatives >= nonzero.length - negatives, from: 'count' };
+    // Nothing else to go on: negatives are spending, as 0.10.1 read every such file. A count would be right for a card
+    // export with a few unmarked refunds but wrong for a bank file with more deposits than withdrawals, which 0.10.1 read
+    // correctly; the review's Flip covers the card.
+    return { spendingIsNegative: true, from: 'negatives' };
 }
 
 /** Words of money coming in: a refund, pay, interest. */
@@ -214,18 +218,27 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     const map = mapColumns(header);
     const source = sourceOf(header, map);
     // Japanese banks and cards write in yen without a currency column.
-    const japanese = header.some(name => /[ぁ-んァ-ヶ]|利用|円|金額|残高|取引/.test(name));
+    // 金額 alone is also Traditional Chinese, so it does not count; 残高 and 取引 are Japanese only.
+    const japanese = header.some(name => /[ぁ-んァ-ヶ]|利用|円|残高|取引/.test(name));
     const cell = (row: string[], key: Column) => (map[key] === -1 ? '' : row[map[key]] ?? '');
     const body = rows.slice(headerIndex + 1).filter(row => row.length > 1 && !/^[-—=]+$/.test(row[0] ?? ''));
 
+    // A direction cell that says neither way (Card payment, ATM, 振込) leaves the row to its sign, as 0.10.1 read files
+    // with such a column. Alipay and WeChat mark moves between your own accounts that way: those stay transfers.
+    const wallet = source === 'alipay' || source === 'wechat';
+    const bySign = (row: string[]) => {
+        const dir = cell(row, 'direction');
+        return !IN.test(dir) && !OUT.test(dir) && !wallet && !NEITHER.test(dir);
+    };
     // One signed amount column: spending written as negative (bank style) or as positive (card style, negatives are
     // refunds). A card export with one refund must not turn every charge into income, nor a bank file with more
     // deposits than withdrawals turn every deposit into spending. See signOf.
-    const signed = map.amount !== -1 && map.direction === -1 && map.debit === -1;
+    const signedRows = map.amount === -1 || map.debit !== -1 ? [] : map.direction === -1 ? body : body.filter(bySign);
+    const signed = signedRows.length > 0;
     const sign = signed ? signOf(
-        body.map(row => parseAmount(cell(row, 'amount'))),
-        body.map(row => parseAmount(cell(row, 'balance'))),
-        body.map(row => `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
+        signedRows.map(row => parseAmount(cell(row, 'amount'))),
+        signedRows.map(row => parseAmount(cell(row, 'balance'))),
+        signedRows.map(row => `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
         source === 'card'
     ) : null;
     const flip = signed && !!options.flip;
@@ -241,7 +254,7 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         let amount: number | null;
         let transfer = false;
         let income = false;
-        if (map.direction !== -1) {
+        if (map.direction !== -1 && !bySign(row)) {
             const value = parseAmount(cell(row, 'amount'));
             const dir = cell(row, 'direction');
             if (value === null) { out.skipped++; continue; }

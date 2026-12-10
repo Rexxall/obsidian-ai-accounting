@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
-  <img src="assets/readme/hero-zh-light.png" width="100%" alt="AI Accounting：放进一张小票，出来一笔核对过的账。一张长小票上印着这个月的账本，合计 780 日元。">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="AI Accounting：放进一张小票，出来一笔核对过的账。一张长小票上印着这个月的账本，合计 136.11 元。">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/ai-accounting"><b>在 Obsidian 里安装</b></a> · <a href="https://rexxall.github.io/ai-accounting/">看它怎么用</a></p>
@@ -98,7 +98,7 @@
 - <b>服务商</b>： OpenAI、Anthropic、Gemini 排在最前，然后是 DeepSeek、OpenRouter、通义千问、Kimi、智谱 GLM、硅基流动、Ollama、LM Studio，以及任何 OpenAI 兼容服务（地址填在“高级”里）。
 - <b>一把密钥，所有插件共用</b>。 密钥从 Obsidian 钥匙串里选，每家服务商一个共用名字（`openai-api-key` 等），存一次，用到它的插件都能用。
 - **检查** 向服务商查询这把密钥能用哪些模型，不发送生成请求；服务商提供余额查询时（DeepSeek、OpenRouter、硅基流动、Kimi）一并显示余额。模型菜单里推荐的排在前面，点刷新按钮拉取完整列表。
-- <b>本机的 Claude Code 和 Codex</b> 可以读笔记文字、给账单行分类。它们只读文字，小票照片会交给下一个服务。
+- <b>本机的 Claude Code、Codex 和 Antigravity（agy，Gemini）</b> 可以读笔记文字、给账单行分类。它们只读文字，小票照片会交给下一个服务。agy 会把每次对话存进 `~/.gemini/antigravity-cli`，插件拿到回答后就按 id 删掉它这次建的那一条，别的不动。
 - <b>能识图</b>： 模型不收图片时关掉。图片小票会跳过不能识图的服务。
 - 服务出错时，提示会说明是哪家、下一步怎么办：没选密钥、密钥被拒、额度用完、模型不存在、超时、没联网。
 

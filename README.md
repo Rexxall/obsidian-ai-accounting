@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.png">
-  <img src="assets/readme/hero-light.png" width="100%" alt="AI Accounting: a long receipt with the month's ledger printed on it and a total of 780 yen.">
+  <img src="assets/readme/hero-light.png" width="100%" alt="AI Accounting: a long receipt with the month's ledger printed on it and a total of 136.11 yuan.">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/ai-accounting"><b>Install from Obsidian</b></a> · <a href="https://rexxall.github.io/ai-accounting/">See how it works</a></p>
@@ -98,7 +98,7 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 - <b>Providers</b>: OpenAI, Anthropic and Gemini first, then DeepSeek, OpenRouter, Qwen, Kimi, Zhipu GLM, SiliconFlow, Ollama, LM Studio and any OpenAI-compatible server (set its address under *Advanced*).
 - <b>One key for every plugin</b>. Keys are picked from Obsidian's Keychain under a shared name per provider (`openai-api-key` …), so a key saved once works in every plugin that uses it.
 - **Check** asks the provider which models the key can use, without a generation request, and shows the balance where the provider offers one (DeepSeek, OpenRouter, SiliconFlow, Kimi). The model menu puts recommended picks first; the refresh button reloads the full list.
-- <b>Claude Code and Codex on this computer</b> can read note text and file statement rows. They read text only, so receipt photos go to the next service.
+- <b>Claude Code, Codex and Gemini through Antigravity (agy) on this computer</b> can read note text and file statement rows. They read text only, so receipt photos go to the next service. agy saves each conversation in `~/.gemini/antigravity-cli`; the plugin deletes the one it made (only that one, by its id) as soon as the answer is in.
 - <b>Reads images</b>: turn it off for models that do not accept pictures. Image receipts skip services without it.
 - If a service fails, the error names it and the next step: no key, key rejected, out of quota, model missing, timed out, offline.
 

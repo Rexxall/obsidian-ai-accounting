@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-ja-dark.png">
-  <img src="assets/readme/hero-ja-light.png" width="100%" alt="AI Accounting：レシートを入れると、確認済みの記帳になる。今月の帳簿が印字された長いレシート。合計は 780 円。">
+  <img src="assets/readme/hero-ja-light.png" width="100%" alt="AI Accounting：レシートを入れると、確認済みの記帳になる。今月の帳簿が印字された長いレシート。合計は 136.11 元。">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/ai-accounting"><b>Obsidian からインストール</b></a> · <a href="https://rexxall.github.io/ai-accounting/">使い方を見る</a></p>
@@ -98,7 +98,7 @@ Obsidian デスクトップ版の「設定 → 一般」でコマンドライン
 - <b>プロバイダー</b>： OpenAI、Anthropic、Gemini を先頭に、DeepSeek、OpenRouter、Qwen、Kimi、Zhipu GLM、SiliconFlow、Ollama、LM Studio、任意の OpenAI 互換サーバー（アドレスは「Advanced」で指定）に対応します。
 - <b>キーは全プラグインで共通</b>。 キーは Obsidian のキーチェーンから、プロバイダーごとの共通名（`openai-api-key` など）で選びます。一度保存すれば、同じキーを使う他のプラグインでもそのまま使えます。
 - **「Check」** は、キーで使えるモデルをプロバイダーに問い合わせます。生成リクエストは送りません。残高を確認できるプロバイダー（DeepSeek、OpenRouter、SiliconFlow、Kimi）では残高も表示します。モデル一覧はおすすめが先頭で、更新ボタンで全件を読み込みます。
-- <b>この PC の Claude Code と Codex</b> でも、ノートの文章を読み取り、明細の行を分類できます。テキストしか読まないため、レシート写真は次のサービスに回します。
+- <b>この PC の Claude Code、Codex、Antigravity（agy、Gemini）</b> でも、ノートの文章を読み取り、明細の行を分類できます。テキストしか読まないため、レシート写真は次のサービスに回します。agy は会話を `~/.gemini/antigravity-cli` に保存します。プラグインは回答を受け取ったら、自分が作ったその会話だけを ID で削除します。
 - <b>「Reads images」</b>： 画像を受け付けないモデルでは無効にします。画像のレシートは、この設定が無効なサービスを使いません。
 - エラーが出たときは、どのサービスで何が起きたかと次の手順（キー未選択、キーの拒否、利用枠の超過、モデルなし、タイムアウト、オフライン）を表示します。
 

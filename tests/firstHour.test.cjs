@@ -28,3 +28,7 @@ test('a service page follows a new provider or name in its title', () => {
 	assert.match(settings, /if \(providerChanged\) this\.retitle\(\);/);
 	assert.match(settings, /svc\.name = v\.trim\(\); await this\.tab\.saveService\(\); this\.retitle\(\);/);
 });
+
+test('a receipt read by agy on this computer is not left in its conversation history', () => {
+	assert.match(readFileSync('src/services/AIService.ts', 'utf8'), /cleanupConversation: true/);
+});

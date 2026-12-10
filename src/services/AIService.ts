@@ -74,6 +74,8 @@ export class AIService {
             json: true,
             signal,
             timeoutMs: isLocalAgent(svc.ai.provider) ? LOCAL_TIMEOUT_MS : TIMEOUT_MS,
+            // agy keeps every conversation under ~/.gemini; the receipt text is not left there once the answer is in.
+            cleanupConversation: true,
         });
         return parseJsonArray(reply.text, this.label(svc));
     }
