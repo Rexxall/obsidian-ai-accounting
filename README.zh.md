@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-dark.png">
-  <img src="assets/readme/hero-zh-light.png" width="100%" alt="AI Accounting：进去一张小票，出来一笔核对过的账。一张长小票上印着这个月的账本，合计 780 日元。">
+  <img src="assets/readme/hero-zh-light.png" width="100%" alt="AI Accounting：放进一张小票，出来一笔核对过的账。一张长小票上印着这个月的账本，合计 780 日元。">
 </picture>
 
 <p align="center"><a href="https://community.obsidian.md/plugins/ai-accounting"><b>在 Obsidian 里安装</b></a> · <a href="https://rexxall.github.io/ai-accounting/">看它怎么用</a></p>
