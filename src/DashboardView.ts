@@ -361,7 +361,9 @@ export class DashboardView extends ItemView {
             settings?.open();
             settings?.openTabById(this.plugin.manifest.id);
         };
-        const quickAddBtn = actions.createEl('button', { text: tr('Add', '记一笔'), cls: 'mod-cta', attr: { 'aria-label': tr('Quick entry', '快速录入') } });
+        // An empty ledger has one strong next step, Load samples; Add stays a plain button until there are rows.
+        const ledgerEmpty = this.allStats.length > 0 && this.allStats.every(s => s.transactions.length === 0);
+        const quickAddBtn = actions.createEl('button', { text: tr('Add', '记一笔'), cls: ledgerEmpty ? '' : 'mod-cta', attr: { 'aria-label': tr('Quick entry', '快速录入') } });
         quickAddBtn.onclick = () => {
             const qf = container.querySelector('.quick-form-wrapper');
             if (!this.plugin.settings.oneLineEntry) {
@@ -434,7 +436,7 @@ export class DashboardView extends ItemView {
         const demo = this.allStats.flatMap(s => s.transactions).filter(t => t.id?.startsWith(DEMO_PREFIX));
         if (demo.length > 0) {
             const box = container.createDiv({ cls: 'ap-notice is-accent aa-demo-banner' });
-            box.createSpan({ cls: 'ap-grow', text: tr(`You are looking at ${demo.length} sample rows. They are marked [Sample] in the ledger.`, `正在看 ${demo.length} 笔示例账目，账本里标着【示例】。`) });
+            box.createSpan({ cls: 'ap-grow', text: tr(`You are looking at ${demo.length} sample rows. They are marked [Sample] in the ledger.`, `正在看 ${demo.length} 笔示例账目，账本里标着 [Sample]。`) });
             const remove = box.createEl('button', { text: tr('Remove samples', '删除示例') });
             remove.onclick = async () => {
                 remove.disabled = true;

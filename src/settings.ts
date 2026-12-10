@@ -205,7 +205,7 @@ export class AccountingSettingTab extends PluginSettingTab {
 			{
 				type: 'list',
 				heading: tr('AI services', 'AI 服务'),
-				emptyState: tr('No AI service yet. Add one to read receipts and notes; the ledger, charts and manual entry work without it. OpenAI, Anthropic and Gemini come first; DeepSeek, Qwen, Kimi, Zhipu, OpenRouter, SiliconFlow and local models are there too.', '还没有 AI 服务。加一个就能识别票据和笔记；账本、图表和手动记账不需要它。OpenAI、Anthropic、Gemini 排在最前，也有 DeepSeek、通义、Kimi、智谱、OpenRouter、硅基流动和本地模型。'),
+				emptyState: tr('No AI service yet. Add one with + on this heading to read receipts and notes; the ledger, charts and manual entry work without it. OpenAI, Anthropic and Gemini come first; DeepSeek, Qwen, Kimi, Zhipu, OpenRouter, SiliconFlow and local models are there too.', '还没有 AI 服务。点这一行标题右边的 + 加一个，就能识别票据和笔记；账本、图表和手动记账不需要它。OpenAI、Anthropic、Gemini 排在最前，也有 DeepSeek、通义、Kimi、智谱、OpenRouter、硅基流动和本地模型。'),
 				addItem: { name: tr('Add service', '添加服务'), action: () => {
 					s.aiServices.push(newService());
 					void this.saveAndUpdate();
@@ -391,11 +391,15 @@ class AiServicePage extends SettingPage {
 			allowLocalAgents: true,
 			onChange: async slot => {
 				const wasLocal = isLocalAgent(svc.ai.provider);
+				const providerChanged = slot.provider !== svc.ai.provider;
 				svc.ai = slot;
 				if (isLocalAgent(slot.provider)) svc.vision = false;
 				else if (wasLocal) svc.vision = true;
 				await this.tab.saveService();
-				if (wasLocal !== isLocalAgent(slot.provider)) this.display();
+				// A service without its own name is named after its provider: the page title and the
+				// Name placeholder follow a new provider.
+				if (providerChanged) this.retitle();
+				if (wasLocal !== isLocalAgent(slot.provider) || (providerChanged && !svc.name)) this.display();
 			}
 		});
 		new Setting(el).setName(tr('This service', '这个服务')).setHeading();
@@ -416,9 +420,20 @@ class AiServicePage extends SettingPage {
 		new Setting(el)
 			.setName(tr('Name', '名称'))
 			.setDesc(tr('Shown in the list and while waiting. Leave empty to use the provider’s name.', '显示在列表和等待提示里。留空就用服务商名。'))
-			.addText(t => t.setPlaceholder(this.tab.plugin.ai.provider(svc.ai).name).setValue(svc.name).onChange(async v => { svc.name = v.trim(); await this.tab.saveService(); }));
+			.addText(t => t.setPlaceholder(this.tab.plugin.ai.provider(svc.ai).name).setValue(svc.name).onChange(async v => { svc.name = v.trim(); await this.tab.saveService(); this.retitle(); }));
 		this.stopGroups?.();
 		this.stopGroups = watchSettingGroups(el);
+	}
+
+	/** The title bar shows the title given at opening; replace that text when the name changes. */
+	private retitle(): void {
+		const old = this.title;
+		this.title = this.tab.serviceName(this.svc);
+		if (old === this.title || !this.titlebarEl) return;
+		const walker = this.titlebarEl.ownerDocument.createTreeWalker(this.titlebarEl, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (node.textContent === old) node.textContent = this.title;
+		}
 	}
 
 	hide(): void {

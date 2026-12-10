@@ -652,14 +652,20 @@
 }
 
 .ai-accounting-dashboard-container .aa-ledger-aside { display: flex; flex-direction: column; gap: 14px; }
+/* The table never runs under the cards: below its natural width it scrolls inside its own column. */
+.ai-accounting-dashboard-container .aa-ledger-main { min-width: 0; overflow-x: auto; }
 
 /* Follow the pane's width, not the window's: the dashboard often sits in a narrow sidebar. */
 .aa-view-content { container-type: inline-size; }
-@container (max-width: 760px) {
+/* Below about 900 px the table and a 270 px card column no longer both fit, so the cards go underneath. */
+@container (max-width: 900px) {
 	.ai-accounting-dashboard-container .aa-ledger-layout { grid-template-columns: minmax(0, 1fr); }
 }
 /* In a narrow pane, the table keeps description and amount, as on a phone; tap a row to edit it. */
 @container (max-width: 520px) {
+	/* The sample notice puts its button under the sentence instead of squeezing the sentence into a column. */
+	.ai-accounting-dashboard-container .aa-demo-banner { flex-wrap: wrap; }
+	.ai-accounting-dashboard-container .aa-demo-banner > .ap-grow { flex-basis: 100%; }
 	.ai-accounting-dashboard-container .hide-mobile,
 	.ai-accounting-dashboard-container [data-hide="mobile"] { display: none; }
 	/* The one-line entry takes the whole width; its switch to the full form drops below it. */
