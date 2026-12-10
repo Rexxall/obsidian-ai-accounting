@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - **The totals no longer cover the ledger** in a medium-width pane (about 800 px, as with both sidebars open on a laptop): below 900 px the cards go under the table, and a table wider than its column scrolls inside it instead of running under the cards.
 - In a narrow sidebar the sample notice puts *Remove samples* under its sentence instead of squeezing the sentence into a column one word wide.
@@ -11,7 +11,7 @@
 - **Month in review.** The Charts tab in month view starts with a card comparing this month with the last (the same number of days while the month is still running, and in amounts rather than a percentage when one large bill would make it meaningless), the three categories that moved most (click one to open its subcategories), the three largest entries, and, with a monthly budget, what is left and how much that is per remaining day.
 - Pie slices are ordered largest first and take the same colours as *Where it went*, so a category has one colour on the tab.
 - **Card statements with refunds read the right way round.** With one signed amount column, the sign is taken from what the file shows: a card statement (`利用金額`) lists charges, so its negatives are refunds; a running balance (`Balance`, `残高`, `余额`) shows which way money moved; then the side refunds and pay are on. When none of these is there, negatives are spending, as before. A card statement with refunds, or any file whose refunds or pay are named as such, no longer has its charges entered as income. If spending and money in still come out the wrong way round, the review offers *Spending and income swapped? Flip*.
-- Statements: a direction column (`取引区分`, `入出金区分`, `Transaction Type`, `Type`) decides a row when it says which way the money went (`出金` / `入金`, `Debit` / `Credit`, `支出` / `收入`). Other values in it, such as `Card payment`, `ATM` or `振込`, leave the row to its sign, as before, and the review offers *Flip* for them. Alipay's and WeChat's rows that are neither stay transfers. Files whose header has Japanese words (`残高`, `取引`, kana) are read in yen; a Traditional Chinese `金額` header alone is not.
+- Statements: a direction column (`取引区分`, `入出金区分`, `Transaction Type`, `Type`) decides a row when it says which way the money went (`出金` / `入金`, `Debit` / `Credit`, `支出` / `收入`). Other values in it, such as `Card payment`, `ATM` or `振込`, leave the row to its sign, and the review offers *Flip* for them. Alipay's and WeChat's rows that are neither stay transfers. Files whose header has Japanese words (`残高`, `取引`, kana) are read in yen; a Traditional Chinese `金額` header alone is not.
 - *Today* and *This week* follow the calendar on this device; before, a Monday entry could drop out of the week and *Today* could count yesterday in the early hours.
 - The add row at the end of the ledger dates an entry today when today is in the period on screen (it used to write the 1st of the month), uses the default input currency and records the member being viewed.
 - An AI draft entered in two goes enters every row; a draft saved without rows no longer stops the plugin from loading.

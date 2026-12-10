@@ -172,6 +172,8 @@ The plugin makes no other network requests.
 
 Build commands, generated styles, CI, releases and issue reporting: [CONTRIBUTING.md](CONTRIBUTING.md).
 
+<b>0.11.0</b>: One-line entry, a month-in-review card on the Charts tab, card statements with refunds read the right way round, and an AI model menu that saves only what you pick. Full list in [CHANGELOG.md](CHANGELOG.md).
+
 <b>0.10.1</b>: *Report a problem* and *Suggest a feature* in settings open a prefilled issue form; modals keep readable text in dark themes.
 
 <b>0.10.0</b>: record income next to spending, by hand or from statements; the dashboard shows income and what is left over; pie charts leave out categories where refunds outweigh spending; settings fit phones.
