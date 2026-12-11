@@ -167,7 +167,7 @@ function sourceOf(header: string[], map: Record<Column, number>): Statement['sou
 }
 
 /** A direction cell that says money went out, or came in. Alipay's 不计收支 says neither: a transfer. */
-const OUT = /支出|expense|^debit$|^dr$|出金|支払|引出|振込出金/i;
+const OUT = /支出|expense|^debit$|^dr$|^atm\b|出金|支払|引出|振込出金/i;
 const IN = /收入|income|^credit$|^cr$|入金|預入|振込入金/i;
 /** A type value that names a move between your own accounts. */
 // The whole value, so "Transfer fee" (a charge) is not one.

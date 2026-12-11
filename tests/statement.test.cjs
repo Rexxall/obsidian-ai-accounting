@@ -201,9 +201,9 @@ test('a type column whose values are not money in or out (Card payment, ATM, 振
  const j=readStatement(jp,'CNY');
  assert.deepEqual(plain(j.rows.map(r=>[r.description,r.amount,r.currency,r.hint])),[['ミナト',1500,'JPY',''],['ATM',10000,'JPY','']]);
  assert.deepEqual(plain(j.incomeRows.map(r=>r.description)),['キュウリョウ']);
- // Words that do say which way still decide, and show the sign of the rest: DEBIT is +5 here, so -20 is money back.
+ // Words that do say which way still decide: DEBIT and ATM are money out, 5 and 20, as 0.10.1 read them.
  const mixed=readStatement('Date,Type,Description,Amount\n2026-11-01,DEBIT,A,5\n2026-11-02,ATM,B,-20\n','USD');
- assert.deepEqual(plain(mixed.rows.map(r=>[r.description,r.amount])),[['A',5],['B',-20]]);
+ assert.deepEqual(plain(mixed.rows.map(r=>[r.description,r.amount])),[['A',5],['B',20]]);
 });
 test('a Traditional Chinese 金額 column without a currency column is not read as yen',()=>{
  const s=readStatement('日期,摘要,金額\n2026/11/01,便利商店,-120\n2026/11/02,薪水,30000\n','TWD');

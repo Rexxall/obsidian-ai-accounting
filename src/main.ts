@@ -557,7 +557,7 @@ export default class AccountingPlugin extends Plugin {
 		const fresh = reviewed.filter(row => !fixes.some(fix => fix.row === row));
 		// New rows first: a missing exchange rate can still cancel everything before an entry is rewritten.
 		try {
-			const ids = statementIds(fresh);
+			const ids = statementIds(fresh, new Set(userLedger.map(tx => tx.id).filter((id): id is string => !!id)));
 			if (fresh.length && !(await this.saveTransactions(fresh, userId, (_row, index) => ids[index]!))) return;
 		} catch (error) {
 			new Notice((error as Error).message, 7000);
@@ -625,8 +625,10 @@ export default class AccountingPlugin extends Plugin {
 			const image = this.embeddedImages(file, text, false)[0];
 			preview = image ? { imageSrc: this.app.vault.getResourcePath(image) } : { text: text.slice(0, 1200) };
 		}
-		const duplicates = await this.findDuplicates(draft.rows, draft.userId);
-		const result = await new ReviewImportModal(this.app, withDraftIds(draft.rows, draft.hash, draft.id.slice(16)), userName, draft.source, preview, tr('AI draft', 'AI 草稿'), {
+		// The rows with their entry ids first, so a row entered before and corrected since (100 to 80) is found by its id.
+		const draftRows = withDraftIds(draft.rows, draft.hash, draft.id.slice(16));
+		const duplicates = await this.findDuplicates(draftRows, draft.userId);
+		const result = await new ReviewImportModal(this.app, draftRows, userName, draft.source, preview, tr('AI draft', 'AI 草稿'), {
 			duplicates,
 			leftOut: new Set(duplicates.keys()),
 			onDiscard: async () => { await this.discardDraft(draft.id); new Notice(tr('Draft discarded. The original file is kept.', '已丢弃草稿，原始文件保留。')); },

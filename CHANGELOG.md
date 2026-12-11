@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The add row at the end of the ledger is in the currency the page shows again**, as in 0.10.1 (0.11.0 used the default input currency, so 100 typed on a CNY page became 100 JPY); the amount field now names the currency.
+- A split that cannot write one member's share is taken back: the rows added for the others are removed and the original entry gets its amount back.
+- Two members set to the same ledger folder no longer count its entries twice; the folder's ledgers count for the first of them.
+- A statement row you tick in although it may already be entered is entered under the next free id instead of being dropped behind the earlier entry's id. A receipt read again is checked with its entry ids, so the entry made from it (also after you corrected its amount) is shown as already entered.
+- A statement row of type `ATM` is money out, as 0.10.1 read it.
 - **A refund 0.11.0 entered the wrong way round is corrected, not repeated.** Importing the same statement again turns that `+30` into the `−30` refund it was (the row says *Corrects +30 entered the other way round*), so the month shows 70 spent, not 130. Only spending entered from a statement is corrected, each entry once, and never when the ledger already holds that refund or the statement also lists the purchase itself (a same-day return stays a purchase and a return). The new rows are saved first, so cancelling a missing exchange rate changes nothing.
 - **Rows the ledger already has are shown as entered**, also after you corrected their amount (re-reading a receipt you fixed from 100 to 80 no longer adds 100 beside it) and after *Later*. A row with no readable amount is never taken for an entry. Two identical lines in one statement (two ¥5 bus fares) are both entered.
 - **Flipping twice gives back the first reading:** each row keeps your choices by its own date, text, size and currency, whatever order the readings list it in; what you ticked in or out wins over the *maybe already entered* default.

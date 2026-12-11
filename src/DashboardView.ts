@@ -1740,7 +1740,7 @@ export class DashboardView extends ItemView {
                 const catInput = catTd.createEl('input', { type: 'text', attr: { placeholder: tr('Category', '分类') } });
 
                 const amountTd = addRow.createEl('td');
-                const amountInput = amountTd.createEl('input', { type: 'number', attr: { placeholder: tr('Amount', '金额'), step: '0.01' } });
+                const amountInput = amountTd.createEl('input', { type: 'number', attr: { placeholder: `${tr('Amount', '金额')} (${this.displayCurrency})`, step: '0.01' } });
 
                 const payTd = addRow.createEl('td', { cls: 'hide-mobile', attr: { 'data-hide': 'mobile' } });
                 const payInput = payTd.createEl('input', { type: 'text', attr: { placeholder: tr('Payment method', '支付方式') } });
@@ -1759,8 +1759,8 @@ export class DashboardView extends ItemView {
                     const category = catInput.value || '其他';
                     const payment = payInput.value || '未分类';
                     const date = dateEntryInput.value || defaultAddDate;
-                    // The row has no currency field: an entry is in the input currency, as everywhere else.
-                    const currency = this.plugin.settings.defaultInputCurrency || this.displayCurrency;
+                    // The row has no currency field: the amount is in the currency the page shows, as in 0.10.1.
+                    const currency = this.displayCurrency;
 
                     const fx = await this.rateFor(amount, currency, date);
                     if (!fx) return;

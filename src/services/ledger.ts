@@ -198,14 +198,19 @@ export function matchTwins<T extends Row & { category?: string }>(rows: Row[], l
     return twins;
 }
 
-/** Statement ids for rows about to be saved: a repeated identical line (two bus fares) gets -2, -3… so each is kept. */
-export function statementIds(rows: Row[]): string[] {
-    const seen = new Map<string, number>();
+/**
+ * Statement ids for rows about to be saved: a repeated identical line (two bus fares) gets -2, -3… so each is kept.
+ * An id the ledger already has is skipped over too: a row the review showed as maybe entered and you ticked in is
+ * entered, not dropped behind an earlier entry's id.
+ */
+export function statementIds(rows: Row[], taken: ReadonlySet<string> = new Set()): string[] {
+    const used = new Set(taken);
     return rows.map(row => {
         const id = `csv-${statementRowId(row)}`;
-        const n = (seen.get(id) ?? 0) + 1;
-        seen.set(id, n);
-        return n === 1 ? id : `${id}-${n}`;
+        let next = id;
+        for (let n = 2; used.has(next); n++) next = `${id}-${n}`;
+        used.add(next);
+        return next;
     });
 }
 

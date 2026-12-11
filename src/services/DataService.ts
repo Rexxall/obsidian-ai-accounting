@@ -69,7 +69,12 @@ export class DataService {
         // 2. Scan legacy folder if not covered (optional, but good for safety)
         // If users array is empty, we must fallback to settings.financeFolderPath (handled by default user in DEFAULT_SETTINGS)
 
+        // Two members set to the same folder: its ledgers belong to the first of them and are counted once.
+        const scanned = new Set<string>();
         for (const task of tasks) {
+            const key = (task.folderPath || '').replace(/\/+$/, '');
+            if (scanned.has(key)) continue;
+            scanned.add(key);
             const folder = this.app.vault.getAbstractFileByPath(task.folderPath);
             if (!(folder instanceof TFolder)) continue;
 
@@ -603,13 +608,14 @@ export class DataService {
         });
         this.fileCache.delete(file.path);
 
-        // 4. Create New Transactions for other users
-        for (const newTx of newTransactions) {
-            const userBase = newTx.amount * rate;
-            // Append to THEIR folder
-            await this.appendBatchToMonthlyReport(
-                yearMonth,
-                [{
+        // 4. Create New Transactions for other users. If one cannot be written, the split is taken back: the rows
+        // already added for others are removed and the original entry gets its amount back, so no money goes missing.
+        const added: TransactionRecord[] = [];
+        try {
+            for (const newTx of newTransactions) {
+                const userBase = newTx.amount * rate;
+                const record: TransactionRecord = {
+                    id: newRecordId(),
                     date: originalTx.date,
                     description: splitDescription(originalTx.description),
                     category: originalTx.category,
@@ -618,9 +624,16 @@ export class DataService {
                     baseAmount: userBase,
                     rate: rate,
                     paymentMethod: originalTx.paymentMethod
-                }],
-                newTx.userId
-            );
+                };
+                await this.appendBatchToMonthlyReport(yearMonth, [record], newTx.userId);
+                added.push({ ...record, userId: newTx.userId });
+            }
+        } catch (error) {
+            for (const record of added) await this.deleteTransaction(record).catch(() => undefined);
+            await this.app.vault.process(file, current => current === content ? originalContent : current);
+            this.fileCache.delete(file.path);
+            await this.updateMonthlyFileVisuals(file);
+            throw error;
         }
 
         // 5. Trigger update for original file to fix charts/stats
@@ -694,7 +707,12 @@ export class DataService {
 
         const uniqueFiles = new Set<TFile>();
 
+        // Two members set to the same folder: its ledgers belong to the first of them and are counted once.
+        const scanned = new Set<string>();
         for (const task of tasks) {
+            const key = (task.folderPath || '').replace(/\/+$/, '');
+            if (scanned.has(key)) continue;
+            scanned.add(key);
             const folder = this.app.vault.getAbstractFileByPath(task.folderPath);
             if (!(folder instanceof TFolder)) continue;
 

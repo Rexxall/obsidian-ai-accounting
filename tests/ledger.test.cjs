@@ -294,3 +294,30 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
   assert.notEqual(L.withDraftIds([{date:'d'}],'h'.repeat(64),'-2')[0].id,L.withDraftIds([{date:'d'}],'h'.repeat(64))[0].id);
  });
 }
+
+// 2026-12-11 patch rule: no data loss, no money recorded wrong
+{
+ const L=load('src/services/ledger.ts');
+ test('a row ticked in over an id the ledger already has is entered under the next free id',()=>{
+  const first=L.statementIds([{date:'d',description:'BUS',amount:5,currency:'JPY'}])[0];
+  const again=L.statementIds([{date:'d',description:'BUS',amount:5,currency:'JPY'}],new Set([first]));
+  assert.equal(again[0],`${first}-2`);
+  assert.equal(L.statementIds([{date:'d',description:'BUS',amount:5,currency:'JPY'}])[0],first,'with nothing taken, the id 0.10.1 gave');
+ });
+ test('a receipt read again is checked against the ledger with its entry ids, so a corrected entry is found',()=>{
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.match(main,/const draftRows = withDraftIds\(draft\.rows, draft\.hash, draft\.id\.slice\(16\)\);\n\t\tconst duplicates = await this\.findDuplicates\(draftRows, draft\.userId\);/);
+  const rows=L.withDraftIds([{date:'2026-12-01',description:'Cafe',amount:100,currency:'JPY'}],'h'.repeat(64));
+  assert.equal(L.sameEntry(rows[0],{id:rows[0].id,date:'2026-12-01',description:'Cafe',amount:80,currency:'JPY'}),true);
+ });
+ test('a split that cannot write a member\'s share is taken back',()=>{
+  const ds=require('node:fs').readFileSync('src/services/DataService.ts','utf8');
+  const split=ds.slice(ds.indexOf('public async splitTransaction'),ds.indexOf('public async updateTransaction'));
+  assert.match(split,/for \(const record of added\) await this\.deleteTransaction\(record\)/);
+  assert.match(split,/current === content \? originalContent : current/);
+ });
+ test('two members set to one folder do not count its ledgers twice',()=>{
+  const ds=require('node:fs').readFileSync('src/services/DataService.ts','utf8');
+  assert.match(ds,/if \(scanned\.has\(key\)\) continue;/);
+ });
+}
