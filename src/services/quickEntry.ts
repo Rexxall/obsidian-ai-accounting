@@ -3,6 +3,7 @@
  * a category and a description. Read on this device with plain rules and your own ledger; nothing is sent anywhere.
  */
 import { fromHistory, Memory } from './categorize';
+import { entryKind } from './ledger';
 
 export interface QuickContext {
     /** Today on this device, YYYY-MM-DD. */
@@ -180,8 +181,8 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
     // Split on spaces, and also where an amount touches words ("午饭680円", "PayPay680").
     const tokens = line.normalize('NFKC')
         // A letter right before a number starts a new word, except 月 in "12月5日" (and dates' own - / .).
-        // "12,50" with one or two digits after the comma is a decimal comma ("12,50 EUR").
-        .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2')
+        // "12,50 EUR": a decimal comma only right before a currency, so "12/5,20 EUR" stays a date and an amount.
+        .replace(/(^|[\s])(\d+),(\d{1,2})(?=\s*(?:[A-Za-z]{3}\b|[€£$¥￥円元]))/g, '$1$2.$3')
         .replace(/(\p{L})((?:US\$|HK\$|NT\$|[$€£₩¥￥])?\d)/gu, (whole, letter: string, num: string, at: number, all: string) =>
             // 月 in "12月5日" stays; so do the letters of US$, HK$ and NT$.
             letter === '月' || (num.startsWith('$') && /(?:US|HK|NT)$/.test(all.slice(Math.max(0, at - 1), at + 1))) ? whole : `${letter} ${num}`)
@@ -233,7 +234,7 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
     const cleaned = description.replace(REFUND, '').trim();
     // One line is spending; a shop once filed as income (pay from that company) does not make lunch there pay.
     const recalled = cleaned ? fromHistory(cleaned, ctx.memory) : null;
-    const remembered = recalled && !/^收入(\s*\/|$)/.test(recalled) ? recalled : null;
+    const remembered = recalled && entryKind({ category: recalled }) !== 'income' ? recalled : null;
     if (remembered) { category = remembered; categoryFrom = 'history'; }
     else {
         const known = fromKnownCategories(cleaned, ctx.categories);

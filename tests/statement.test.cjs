@@ -201,9 +201,9 @@ test('a type column whose values are not money in or out (Card payment, ATM, 振
  const j=readStatement(jp,'CNY');
  assert.deepEqual(plain(j.rows.map(r=>[r.description,r.amount,r.currency,r.hint])),[['ミナト',1500,'JPY',''],['ATM',10000,'JPY','']]);
  assert.deepEqual(plain(j.incomeRows.map(r=>r.description)),['キュウリョウ']);
- // Words that do say which way still decide.
+ // Words that do say which way still decide, and show the sign of the rest: DEBIT is +5 here, so -20 is money back.
  const mixed=readStatement('Date,Type,Description,Amount\n2026-11-01,DEBIT,A,5\n2026-11-02,ATM,B,-20\n','USD');
- assert.deepEqual(plain(mixed.rows.map(r=>[r.description,r.amount])),[['A',5],['B',20]]);
+ assert.deepEqual(plain(mixed.rows.map(r=>[r.description,r.amount])),[['A',5],['B',-20]]);
 });
 test('a Traditional Chinese 金額 column without a currency column is not read as yen',()=>{
  const s=readStatement('日期,摘要,金額\n2026/11/01,便利商店,-120\n2026/11/02,薪水,30000\n','TWD');
@@ -250,4 +250,36 @@ test('a 利用者 column alone does not make a bank file a card statement; the b
  const s=readStatement('Date,利用者,Description,Amount,Balance\n2026-12-01,本人,A,-10,100\n2026-12-02,本人,B,500,600\n2026-12-03,本人,C,-20,580\n','USD');
  assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['A',10],['C',20]]);
  assert.deepEqual(plain(s.incomeRows.map(r=>[r.description,r.amount])),[['B',500]]);
+});
+
+// 2026-12-11 re-review
+test('a Type column: transfer words are transfers, other values follow the sign (Purchase, Direct deposit)',()=>{
+ const s=readStatement('Date,Type,Description,Amount\n2026-12-01,Purchase,SHOP,-25\n2026-12-02,Direct deposit,SALARY,500\n2026-12-03,Transfer,To own savings,-100\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount,r.hint])),[['SHOP',25,''],['To own savings',100,'转账']]);
+ assert.deepEqual(plain(s.incomeRows.map(r=>[r.description,r.amount])),[['SALARY',500]]);
+ // With Debit and Credit columns too, the type column still marks a transfer.
+ const dc=readStatement('Date,Type,Description,Amount,Debit,Credit\n2026-12-01,Transfer,To own savings,-500,500,\n','USD');
+ assert.deepEqual(plain(dc.rows.map(r=>[r.description,r.amount,r.hint])),[['To own savings',500,'转账']]);
+});
+test('ご利用先 marks a card statement; a row with an unreadable date has no say in the sign',()=>{
+ const c=readStatement('日付,ご利用先,金額\n2026/12/01,SHOP,2000\n2026/12/02,SHOP,-50\n','JPY');
+ assert.deepEqual(plain(c.rows.map(r=>r.amount)),[2000,-50]);assert.equal(c.income,0);
+ const v=readStatement('Date,Transaction Type,Description,Amount\ninvalid,Debit,VOID,1\n2026-12-01,Purchase,SHOP,-25\n2026-12-02,Deposit,PAYROLL,500\n','USD');
+ assert.deepEqual(plain(v.rows.map(r=>[r.description,r.amount])),[['SHOP',25]]);
+ assert.deepEqual(plain(v.incomeRows.map(r=>r.description)),['PAYROLL']);
+});
+test('"refund" as a word only, and a running balance counts even when every amount is positive',()=>{
+ const n=readStatement('Date,Description,Amount\n2026-12-01,NONREFUNDABLE TICKET,-25\n2026-12-02,DEPOSIT,500\n','USD');
+ assert.deepEqual(plain(n.rows.map(r=>[r.description,r.amount])),[['NONREFUNDABLE TICKET',25]]);
+ assert.deepEqual(plain(n.incomeRows.map(r=>r.description)),['DEPOSIT']);
+ const b=readStatement('Date,Description,Amount,Balance\n2026-12-01,A,500,600\n2026-12-02,B,75,675\n2026-12-03,C,18,693\n','USD');
+ assert.equal(b.rows.length,0);assert.deepEqual(plain(b.incomeRows.map(r=>r.amount)),[500,75,18]);
+});
+test('European decimals: "12,50" is 12.50 and "1.234,56" is 1234.56; "1,540" is still 1540',()=>{
+ assert.equal(parseAmount('12,50'),12.5);
+ assert.equal(parseAmount('1.234,56'),1234.56);
+ assert.equal(parseAmount('-1.234,56'),-1234.56);
+ assert.equal(parseAmount('1,540'),1540);
+ assert.equal(parseAmount('1,234.56'),1234.56);
+ assert.equal(parseAmount('12.50'),12.5);
 });

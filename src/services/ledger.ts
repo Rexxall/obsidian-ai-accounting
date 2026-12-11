@@ -131,29 +131,28 @@ export function statementRowId(row: Row): string {
 }
 
 /**
- * Ids a statement row may already be in the ledger under: its own, and the one it got when it was read with the
- * other sign (0.10.1 entered a refund in a file of negative spending as spending). Entering the same file again
- * after an update then finds the row instead of entering it a second time.
+ * Rows of a draft to enter. A row whose number is already used by a different entry in the ledger (0.10.1
+ * numbered rows by their order among the chosen ones, this version by their place in the draft) gets an id from
+ * its content instead, the same on every try, so it is not taken for that other entry. Possible repeats are not
+ * dropped here: the review shows them, left out, for the person to decide.
  */
-export function statementRowIds(row: Row): string[] {
-    return [`csv-${statementRowId(row)}`, `csv-${statementRowId({ ...row, amount: -row.amount })}`];
-}
-
-/** Whether this draft row is already in the ledger from the same draft, by what it says rather than by its number. */
-export function enteredFromDraft(row: Row, existing: Row[], stem: string): boolean {
-    return existing.some(tx => !!tx.id?.startsWith(`${stem}-`) && tx.date === row.date && tx.currency === row.currency
-        && Math.abs(tx.amount - row.amount) < 0.005 && (tx.description ?? '') === (row.description ?? ''));
+export function draftRowsToSave<T extends Row>(rows: T[], existing: Row[], stem: string): T[] {
+    const byId = new Map(existing.filter(tx => tx.id).map(tx => [tx.id!, tx]));
+    return rows.map(row => {
+        const other = row.id ? byId.get(row.id) : undefined;
+        const same = other && other.date === row.date && Math.abs(other.amount - row.amount) < 0.005 && (other.description ?? '') === (row.description ?? '');
+        return other && !same ? { ...row, id: `${stem}-${statementRowId(row)}` } : row;
+    });
 }
 
 /**
- * The rows of a draft to enter now. Rows already entered from this draft are left out (0.10.1 numbered rows by
- * their order among the chosen ones, this version by their place in the draft, so numbers alone do not tell). A row
- * whose number another entered row already has gets an id from its content instead, the same on every try.
+ * Whether a row may already be in this member's ledger: the same day and the same size, either sign (an earlier
+ * version may have read a refund the other way round), and the same currency unless the description matches too
+ * (an earlier version may have guessed another currency). Only a hint: the review leaves such rows out by default.
  */
-export function draftRowsToSave<T extends Row>(rows: T[], existing: Row[], stem: string): T[] {
-    const taken = new Set(existing.map(tx => tx.id).filter(Boolean));
-    return rows.filter(row => !enteredFromDraft(row, existing, stem))
-        .map(row => (row.id && taken.has(row.id) ? { ...row, id: `${stem}-${statementRowId(row)}` } : row));
+export function maybeEntered(row: Row, tx: Row): boolean {
+    if (tx.date !== row.date || Math.abs(Math.abs(tx.amount) - Math.abs(Number(row.amount))) >= 0.005) return false;
+    return tx.currency === row.currency || (!!row.description && (tx.description ?? '') === row.description);
 }
 
 /** An entry split evenly between members: "Lunch (AA)", or "AA" when it had no description. */
@@ -169,8 +168,8 @@ export function splitDescription(description: string): string {
 }
 
 /** What a statement row is called across a Flip: its date, text and size, whichever way its sign is read. */
-export function flipKey(row: { date: string; description?: string; amount: number }): string {
-    return `${row.date}|${row.description ?? ''}|${Math.abs(Number(row.amount)).toFixed(2)}`;
+export function flipKey(row: { date: string; description?: string; amount: number; currency?: string }): string {
+    return `${row.date}|${row.description ?? ''}|${Math.abs(Number(row.amount)).toFixed(2)}|${row.currency ?? ''}`;
 }
 
 type Edited = { date: string; description: string; category: string; amount: number; currency: string; paymentMethod?: string; removed?: boolean };
@@ -194,6 +193,8 @@ export function carryEdits<T extends Edited>(fresh: T[], shown: Edited[], edited
             if (after[key] !== before[key]) (next as Edited)[key] = after[key] as string;
         }
         if (after.category !== before.category && isIncome(before) === isIncome(row)) next.category = after.category;
+        // A corrected amount keeps its size; the new reading decides its sign.
+        if (Math.abs(Number(after.amount)) !== Math.abs(Number(before.amount))) next.amount = Math.sign(Number(row.amount) || 1) * Math.abs(Number(after.amount));
         if (!!after.removed !== !!before.removed) removed.set(i, !!after.removed);
         return next;
     });

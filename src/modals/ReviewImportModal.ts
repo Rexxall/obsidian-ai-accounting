@@ -226,7 +226,8 @@ export class ReviewImportModal extends Modal {
                 if (row.category && row.category === suggestedCategory) meta.createSpan({ cls: 'ap-pill is-accent', text: tr(`AI · ${row.category}`, `AI 建议 · ${row.category}`), attr: { title: tr('Suggested by the AI service. Check it before entering.', 'AI 建议的分类，入账前看一眼。') } });
                 else if (row.category) meta.createSpan({ cls: 'ap-pill', text: row.category });
                 meta.createSpan({ cls: 'ap-num', text: [row.date, row.paymentMethod].filter(Boolean).join(' · ') });
-                if (duplicateOf !== undefined && !row.removed) meta.createSpan({ cls: 'ap-pill is-warn', text: tr(`Maybe already entered: ${duplicateOf}`, `可能已记过：${duplicateOf}`) });
+                // Also on a row that starts left out because of it: the reason it is out.
+                if (duplicateOf !== undefined) meta.createSpan({ cls: 'ap-pill is-warn', text: tr(`Maybe already entered: ${duplicateOf}`, `可能已记过：${duplicateOf}`) });
                 if (missing.length && !row.removed) meta.createSpan({ cls: 'ap-pill is-warn', text: tr(`Needs: ${missing.map(field => field.label).join(', ')}`, `需补：${missing.map(field => field.label).join('、')}`) });
                 amount.empty();
                 const value = Number(row.amount);

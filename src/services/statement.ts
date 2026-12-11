@@ -145,6 +145,10 @@ export function parseAmount(text: string): number | null {
     let t = text.normalize('NFKC').trim();
     if (!t || t === '-' || t === '/') return null;
     const negative = /^\(.*\)$/.test(t) || /^[-−▲△]/.test(t);
+    // A comma with one or two digits after it, last in the number, is a decimal comma ("12,50", "1.234,56");
+    // otherwise commas group thousands ("1,540").
+    const digits = t.replace(/[^\d.,]/g, '');
+    if (/,\d{1,2}$/.test(digits)) t = digits.replace(/\./g, '').replace(',', '.');
     t = t.replace(/[^\d.]/g, '');
     if (!t || !/\d/.test(t)) return null;
     const value = Number(t);
@@ -158,13 +162,15 @@ function sourceOf(header: string[], map: Record<Column, number>): Statement['sou
     if (cells.includes('金额(元)') || cells.includes('当前状态')) return 'wechat';
     if (map.debit !== -1 && map.credit !== -1) return 'bank';
     // A card statement names when and where a charge was made (利用日, 利用店名, 利用金額); 利用者 alone is just the account holder.
-    if (cells.some(cell => /利用(日|店|金額|額)/.test(cell))) return 'card';
+    if (cells.some(cell => /利用(日|店|先|金額|額|明細)/.test(cell))) return 'card';
     return 'generic';
 }
 
 /** A direction cell that says money went out, or came in. Alipay's 不计收支 says neither: a transfer. */
 const OUT = /支出|expense|^debit$|^dr$|出金|支払|引出|振込出金/i;
 const IN = /收入|income|^credit$|^cr$|入金|預入|振込入金/i;
+/** A type value that names a move between your own accounts. */
+const TRANSFER_WORD = /transfer|振替|转账|轉帳/i;
 /** Neither in nor out: Alipay's 不计收支. */
 const NEITHER = /不计收支|不計收支/;
 
@@ -180,7 +186,6 @@ const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
  */
 export function signOf(amounts: (number | null)[], balances: (number | null)[], texts: string[], card: boolean): { spendingIsNegative: boolean, from: NonNullable<Statement['signFrom']> } | null {
     const nonzero = amounts.filter((a): a is number => a !== null && a !== 0);
-    if (!nonzero.some(a => a < 0)) return null; // all positive: a list of charges, the plain reading
     // The balance after each row: positive amounts that raise it are money in, so spending is negative.
     let inflow = 0, outflow = 0;
     for (let i = 1; i < amounts.length; i++) {
@@ -194,6 +199,8 @@ export function signOf(amounts: (number | null)[], balances: (number | null)[], 
     // a card is the amount owed and rises with spending.
     if (card) return { spendingIsNegative: false, from: 'card' };
     if (inflow !== outflow && Math.max(inflow, outflow) >= 2) return { spendingIsNegative: inflow > outflow, from: 'balance' };
+    // No balance to go by and no negatives: a list of charges, the plain reading.
+    if (!nonzero.some(a => a < 0)) return null;
     // Refunds and pay sit on the side money comes in on.
     const inSigns = amounts.map((a, i) => (a && MONEY_IN.test(texts[i] ?? '') ? Math.sign(a) : 0)).filter(Boolean);
     const up = inSigns.filter(x => x > 0).length, down = inSigns.filter(x => x < 0).length;
@@ -206,10 +213,10 @@ export function signOf(amounts: (number | null)[], balances: (number | null)[], 
 
 /** Words of money coming in: a refund, pay, interest. */
 // Interest is left out: "LOAN INTEREST" is paid, not received.
-const MONEY_IN = /退款|返金|返品|refund|給料|給与|賞与|工资|薪|salary|payroll|paycheck/i;
+const MONEY_IN = /退款|返金|返品|\brefund(?:ed|s)?\b|給料|給与|賞与|工资|薪|salary|payroll|paycheck/i;
 
 const SKIP_STATUS = /关闭|失败|取消|撤销|closed|failed|cancel/i;
-const REFUND = /退款|返金|返品|refund/i;
+const REFUND = /退款|返金|返品|\brefund(?:ed|s)?\b/i;
 
 export function readStatement(text: string, defaultCurrency: string, defaultMethod = '', options: ReadOptions = {}): Statement {
     const rows = parseCsv(text);
@@ -230,11 +237,17 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     const wallet = source === 'alipay' || source === 'wechat';
     // Column names 0.10.1 already read as a direction (收/支, Type): a value that is neither way is a transfer there, as before.
     const oldDirection = map.direction !== -1 && ['收/支', '收支', '收/支/其他', 'type'].includes(clean(header[map.direction] ?? '').replace(/\s+/g, ''));
+    // Under a Type column, a value that names a transfer is one; any other value (Purchase, Direct deposit) follows
+    // its sign, as 0.11.0 read it. Alipay's and WeChat's own columns keep "neither way is a transfer".
     const bySign = (row: string[]) => {
         const dir = cell(row, 'direction');
-        return !IN.test(dir) && !OUT.test(dir) && !wallet && !oldDirection && !NEITHER.test(dir);
+        if (IN.test(dir) || OUT.test(dir) || wallet || NEITHER.test(dir)) return false;
+        return !(oldDirection && TRANSFER_WORD.test(dir));
     };
-    const live = (row: string[]) => !SKIP_STATUS.test(cell(row, 'status'));
+    // The type column a file has beside its Debit and Credit columns (which decide the direction) still names transfers.
+    const typeIndex = header.map(clean).findIndex(name => COLUMNS.direction.map(clean).includes(name));
+    // A row with no readable date, or closed or cancelled, is dropped later, so it has no say here.
+    const live = (row: string[]) => !SKIP_STATUS.test(cell(row, 'status')) && !!normalizeDate(cell(row, 'date'));
     // One signed amount column: spending written as negative (bank style) or as positive (card style, negatives are
     // refunds). A card export with one refund must not turn every charge into income, nor a bank file with more
     // deposits than withdrawals turn every deposit into spending. See signOf. Closed or cancelled rows are dropped
@@ -284,6 +297,7 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         } else if (map.debit !== -1) {
             const debit = parseAmount(cell(row, 'debit'));
             const credit = parseAmount(cell(row, 'credit'));
+            if (typeIndex !== -1 && TRANSFER_WORD.test(row[typeIndex] ?? '')) transfer = true;
             if (debit) amount = Math.abs(debit);
             else if (credit) { amount = Math.abs(credit); income = true; }
             else { out.skipped++; continue; }

@@ -79,3 +79,12 @@ test('a day without a month is the latest such day: this month, or last month if
  assert.equal(p('5号 咖啡 20',{...ctx,today:'2026-12-11'}).date,'2026-12-05');
  assert.equal(p('31日 咖啡 20',{...ctx,today:'2026-12-11'}).date,'2026-10-31','November has no 31st');
 });
+
+// 2026-12-11 re-review
+test('a comma between a date and a number is not a decimal comma; English income categories are not used for spending',()=>{
+ const e=p('2 coffees 12/5,20 EUR',{...ctx,today:'2026-12-11'});
+ assert.equal(e.date,'2026-12-05');assert.equal(e.amount,20);assert.equal(e.currency,'EUR');
+ const m=learn([{description:'ACME',category:'Income / Salary'}]);
+ const lunch=p('ACME lunch 26',{...ctx,memory:m,categories:m.categories});
+ assert.ok(!/^Income/i.test(String(lunch.category)));
+});

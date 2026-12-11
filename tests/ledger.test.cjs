@@ -89,37 +89,9 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
 // 2026-12-11 review: entering the same statement or draft again after updating from 0.10.1 must not enter rows twice.
 {
  const L=load('src/services/ledger.ts');
- test('a statement row read with the other sign by 0.10.1 is recognised as already entered',()=>{
-  const row={date:'2026-11-20',description:'REFUND SHOP',amount:-30,currency:'JPY'};
-  const ids=L.statementRowIds(row);
-  assert.equal(ids.length,2);
-  assert.equal(ids[0],`csv-${L.statementRowId(row)}`);
-  assert.equal(ids[1],`csv-${L.statementRowId({...row,amount:30})}`,'0.10.1 entered this refund as +30');
-  assert.notEqual(ids[0],ids[1]);
- });
- test('a draft row already entered from the same draft is found by its content, whatever number it got',()=>{
-  const stem='abc';
-  const existing=[{id:'abc-0',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}];
-  // 0.10.1 numbered B as -0 (first of the rows chosen); this version numbers it -1 (its place in the draft).
-  assert.equal(L.enteredFromDraft({id:'abc-1',date:'2026-11-02',description:'B',amount:5,currency:'JPY'},existing,stem),true);
-  assert.equal(L.enteredFromDraft({id:'abc-0',date:'2026-11-01',description:'A',amount:3,currency:'JPY'},existing,stem),false,'A was never entered, even though its number is taken');
-  assert.equal(L.enteredFromDraft({id:'abc-1',date:'2026-11-02',description:'B',amount:5,currency:'JPY'},[{...existing[0],id:'other-0'}],stem),false,'a row from another draft is not this one');
- });
 }
 {
  const L=load('src/services/ledger.ts');
- test('rows to save from a draft: entered ones are left out, and a row whose number another row took gets its own id',()=>{
-  const stem='abc';
-  const existing=[{id:'abc-0',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}];
-  const rows=[{id:'abc-0',date:'2026-11-01',description:'A',amount:3,currency:'JPY'},{id:'abc-1',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}];
-  const out=L.draftRowsToSave(rows,existing,stem);
-  assert.equal(out.length,1);
-  assert.equal(out[0].description,'A');
-  assert.notEqual(out[0].id,'abc-0');
-  assert.ok(out[0].id.startsWith('abc-'));
-  // The same retry gives the same id, so a third try is recognised.
-  assert.equal(L.draftRowsToSave(rows,existing,stem)[0].id,out[0].id);
- });
 }
 {
  const L=load('src/services/ledger.ts');
@@ -156,5 +128,46 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
  test('a Flip does not ask AI again',()=>{
   const src=require('node:fs').readFileSync('src/main.ts','utf8');
   assert.match(src,/const questions: CategoryQuestion\[\] = carry \? \[\] :/);
+ });
+}
+
+// 2026-12-11 re-review: nothing is dropped silently; possible repeats are flagged and start left out.
+{
+ const L=load('src/services/ledger.ts');
+ test('a row that may already be entered: same day and size, either sign, same currency or same description',()=>{
+  const tx={date:'2026-11-20',description:'REFUND SHOP',amount:30,currency:'JPY'};
+  assert.equal(L.maybeEntered({date:'2026-11-20',description:'REFUND SHOP',amount:-30,currency:'JPY'},tx),true,'0.10.1 entered this refund as +30');
+  assert.equal(L.maybeEntered({date:'2026-11-20',description:'REFUND SHOP',amount:-30,currency:'CNY'},tx),true,'another currency guess, same text');
+  assert.equal(L.maybeEntered({date:'2026-11-20',description:'OTHER',amount:30,currency:'CNY'},tx),false);
+  assert.equal(L.maybeEntered({date:'2026-11-21',description:'REFUND SHOP',amount:-30,currency:'JPY'},tx),false);
+ });
+ test('a draft row whose number another entry has gets its own id; the same row keeps its number',()=>{
+  const stem='abc';
+  const existing=[{id:'abc-0',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}];
+  const rows=[{id:'abc-0',date:'2026-11-01',description:'A',amount:3,currency:'JPY'},{id:'abc-1',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}];
+  const out=L.draftRowsToSave(rows,existing,stem);
+  assert.equal(out.length,2,'nothing is dropped; the review flagged B');
+  assert.notEqual(out[0].id,'abc-0');
+  assert.equal(L.draftRowsToSave(rows,existing,stem)[0].id,out[0].id,'the same on every try');
+  assert.equal(out[1].id,'abc-1');
+  assert.equal(L.draftRowsToSave([{id:'abc-0',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}],existing,stem)[0].id,'abc-0','the same row keeps its number, so the ledger skips it');
+ });
+ test('possible repeats start left out, only within the member the rows go to',()=>{
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.match(main,/for \(const i of duplicates\.keys\(\)\) leftOut\.add\(i\);/);
+  assert.match(main,/leftOut: new Set\(duplicates\.keys\(\)\),/);
+  assert.match(main,/filter\(s => !userId \|\| \(s\.userId \?\? 'default'\) === userId\)/);
+ });
+}
+{
+ const L=load('src/services/ledger.ts');
+ test('Flip keys include the currency, and a corrected amount keeps its size under the new sign',()=>{
+  assert.notEqual(L.flipKey({date:'d',description:'x',amount:5,currency:'USD'}),L.flipKey({date:'d',description:'x',amount:5,currency:'EUR'}));
+  const shown=[{date:'d',description:'x',category:'',amount:25,currency:'USD'}];
+  const out=L.carryEdits([{date:'d',description:'x',category:'',amount:-25,currency:'USD'}],shown,[{...shown[0],amount:99}],()=>false);
+  assert.equal(out.rows[0].amount,-99);
+ });
+ test('a second Flip compares with the rows as first shown, so the first round of edits stays',()=>{
+  assert.match(require('node:fs').readFileSync('src/main.ts','utf8'),/const shown = carry\?\.shown \?\?/);
  });
 }
