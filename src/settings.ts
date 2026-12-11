@@ -267,7 +267,11 @@ export class AccountingSettingTab extends PluginSettingTab {
 				type: 'list',
 				heading: tr('Members and ledgers', '成员与账本'),
 				addItem: { name: tr('Add member', '添加成员'), action: () => {
-					s.users.push({ id: Date.now().toString(), name: tr('New member', '新成员'), folder: `${s.financeFolderPath}/${tr('New member', '新成员')}`, color: '#ff9f40' });
+					// A folder of their own: two members sharing one would each count the other's entries.
+					const base = `${s.financeFolderPath}/${tr('New member', '新成员')}`;
+					let folder = base;
+					for (let n = 2; s.users.some(user => user.folder === folder); n++) folder = `${base} ${n}`;
+					s.users.push({ id: Date.now().toString(), name: tr('New member', '新成员'), folder, color: '#ff9f40' });
 					void this.saveAndUpdate();
 				} },
 				onDelete: index => {

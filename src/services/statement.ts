@@ -170,7 +170,8 @@ function sourceOf(header: string[], map: Record<Column, number>): Statement['sou
 const OUT = /支出|expense|^debit$|^dr$|出金|支払|引出|振込出金/i;
 const IN = /收入|income|^credit$|^cr$|入金|預入|振込入金/i;
 /** A type value that names a move between your own accounts. */
-const TRANSFER_WORD = /transfer|振替|转账|轉帳/i;
+// The whole value, so "Transfer fee" (a charge) is not one.
+const TRANSFER_WORD = /^\s*(?:(?:internal|own|account)\s+)?transfers?\s*$|^\s*(?:振替|转账|轉帳)\s*$/i;
 /** Neither in nor out: Alipay's 不计收支. */
 const NEITHER = /不计收支|不計收支/;
 
@@ -184,16 +185,20 @@ const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
  * charges; where a file has a running balance the sign can be read off it; then the side refunds and pay are on; only
  * then negatives as spending, as 0.10.1 did, which the review can flip.
  */
-export function signOf(amounts: (number | null)[], balances: (number | null)[], texts: string[], card: boolean): { spendingIsNegative: boolean, from: NonNullable<Statement['signFrom']> } | null {
+export function signOf(amounts: (number | null)[], balances: (number | null)[], texts: string[], card: boolean, dates: string[] = []): { spendingIsNegative: boolean, from: NonNullable<Statement['signFrom']> } | null {
     const nonzero = amounts.filter((a): a is number => a !== null && a !== 0);
+    // The dates say which way the file runs; only when they do not (all one day) are both readings counted.
+    const known = dates.filter(Boolean);
+    const first = known[0] ?? '', last = known[known.length - 1] ?? '';
+    const oldestFirst = first < last, newestFirst = first > last;
     // The balance after each row: positive amounts that raise it are money in, so spending is negative.
     let inflow = 0, outflow = 0;
     for (let i = 1; i < amounts.length; i++) {
         const [b0, b1, a0, a1] = [balances[i - 1], balances[i], amounts[i - 1], amounts[i]];
         if (b0 == null || b1 == null) continue;
         // Oldest first: this row moved the balance from the last one. Newest first: the last row moved it from this one.
-        if (a1 != null && a1 !== 0) { if (same(b1 - b0, a1)) inflow++; else if (same(b1 - b0, -a1)) outflow++; }
-        if (a0 != null && a0 !== 0) { if (same(b0 - b1, a0)) inflow++; else if (same(b0 - b1, -a0)) outflow++; }
+        if (!newestFirst && a1 != null && a1 !== 0) { if (same(b1 - b0, a1)) inflow++; else if (same(b1 - b0, -a1)) outflow++; }
+        if (!oldestFirst && a0 != null && a0 !== 0) { if (same(b0 - b1, a0)) inflow++; else if (same(b0 - b1, -a0)) outflow++; }
     }
     // 利用金額 on a card statement is what was charged; its negatives are refunds. Checked before the balance, which on
     // a card is the amount owed and rises with spending.
@@ -213,10 +218,10 @@ export function signOf(amounts: (number | null)[], balances: (number | null)[], 
 
 /** Words of money coming in: a refund, pay, interest. */
 // Interest is left out: "LOAN INTEREST" is paid, not received.
-const MONEY_IN = /退款|返金|返品|\brefund(?:ed|s)?\b|給料|給与|賞与|工资|薪|salary|payroll|paycheck/i;
+const MONEY_IN = /退款|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])|給料|給与|賞与|工资|薪|salary|payroll|paycheck/i;
 
 const SKIP_STATUS = /关闭|失败|取消|撤销|closed|failed|cancel/i;
-const REFUND = /退款|返金|返品|\brefund(?:ed|s)?\b/i;
+const REFUND = /退款|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])/i;
 
 export function readStatement(text: string, defaultCurrency: string, defaultMethod = '', options: ReadOptions = {}): Statement {
     const rows = parseCsv(text);
@@ -235,14 +240,13 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     // A direction cell that says neither way (Card payment, ATM, 振込) leaves the row to its sign, as 0.10.1 read files
     // with such a column. Alipay and WeChat mark moves between your own accounts that way: those stay transfers.
     const wallet = source === 'alipay' || source === 'wechat';
-    // Column names 0.10.1 already read as a direction (收/支, Type): a value that is neither way is a transfer there, as before.
-    const oldDirection = map.direction !== -1 && ['收/支', '收支', '收/支/其他', 'type'].includes(clean(header[map.direction] ?? '').replace(/\s+/g, ''));
     // Under a Type column, a value that names a transfer is one; any other value (Purchase, Direct deposit) follows
     // its sign, as 0.11.0 read it. Alipay's and WeChat's own columns keep "neither way is a transfer".
     const bySign = (row: string[]) => {
         const dir = cell(row, 'direction');
         if (IN.test(dir) || OUT.test(dir) || wallet || NEITHER.test(dir)) return false;
-        return !(oldDirection && TRANSFER_WORD.test(dir));
+        // A transfer between your own accounts never goes to the AI or the ledger as spending, whatever the column is called.
+        return !TRANSFER_WORD.test(dir);
     };
     // The type column a file has beside its Debit and Credit columns (which decide the direction) still names transfers.
     const typeIndex = header.map(clean).findIndex(name => COLUMNS.direction.map(clean).includes(name));
@@ -254,11 +258,14 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     // later, so they do not get a say here.
     const signedRows = map.amount === -1 || map.debit !== -1 ? [] : (map.direction === -1 ? body : body.filter(bySign)).filter(live);
     const signed = map.amount !== -1 && map.debit === -1 && (map.direction === -1 || body.some(bySign));
+    const anyNegative = signedRows.some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
     // Rows whose type does say which way (Debit, 出金) show how the file writes spending.
     const labelled = map.direction === -1 ? [] : body.filter(row => live(row) && !bySign(row)).flatMap(row => {
         const value = parseAmount(cell(row, 'amount'));
         if (!value) return [];
         const dir = cell(row, 'direction');
+        // Income written positive tells nothing when no amount is negative: such a file writes everything positive.
+        if (IN.test(dir) && value > 0 && !anyNegative) return [];
         return OUT.test(dir) ? [value < 0] : IN.test(dir) ? [value > 0] : [];
     });
     const fromLabels = labelled.length && labelled.every(x => x === labelled[0]) ? { spendingIsNegative: labelled[0]!, from: 'labels' as const } : null;
@@ -266,7 +273,8 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         signedRows.map(row => parseAmount(cell(row, 'amount'))),
         signedRows.map(row => parseAmount(cell(row, 'balance'))),
         signedRows.map(row => `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
-        source === 'card'
+        source === 'card',
+        signedRows.map(row => normalizeDate(cell(row, 'date')) ?? '')
     );
     const flip = signed && !!options.flip;
     const spendingIsNegative = (sign?.spendingIsNegative ?? false) !== flip;

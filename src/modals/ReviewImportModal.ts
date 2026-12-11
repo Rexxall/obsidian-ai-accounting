@@ -13,6 +13,8 @@ export interface ReviewSource {
 export interface ReviewOptions {
     /** Row index → description of the ledger row it may repeat. */
     duplicates?: Map<number, string>;
+    /** Rows that correct an entry an earlier version saved with the other sign: index → that entry's amount. */
+    replaces?: Map<number, string>;
     /** Row index → category an AI service suggested; marked until the category is changed. */
     suggested?: Map<number, string>;
     /** Row indexes that start left out, such as statement income when it is not imported by default. */
@@ -228,6 +230,8 @@ export class ReviewImportModal extends Modal {
                 meta.createSpan({ cls: 'ap-num', text: [row.date, row.paymentMethod].filter(Boolean).join(' · ') });
                 // Also on a row that starts left out because of it: the reason it is out.
                 if (duplicateOf !== undefined) meta.createSpan({ cls: 'ap-pill is-warn', text: tr(`Maybe already entered: ${duplicateOf}`, `可能已记过：${duplicateOf}`) });
+                const replaces = this.options.replaces?.get(index);
+                if (replaces !== undefined) meta.createSpan({ cls: 'ap-pill', text: tr(`Corrects ${replaces} entered the other way round`, `改正之前记反的 ${replaces}`) });
                 if (missing.length && !row.removed) meta.createSpan({ cls: 'ap-pill is-warn', text: tr(`Needs: ${missing.map(field => field.label).join(', ')}`, `需补：${missing.map(field => field.label).join('、')}`) });
                 amount.empty();
                 const value = Number(row.amount);

@@ -21,7 +21,7 @@ import { moveKeys } from "./services/migrate";
 import { isZh, tr } from "./i18n";
 import { decodeStatement, readStatement } from "./services/statement";
 import { Origin, fromHistory, learn } from "./services/categorize";
-import { carryEdits, draftRowsToSave, entryKind, flipKey, guessIncomeCategory, incomeCategories, maybeEntered, statementRowId, withDraftIds } from "./services/ledger";
+import { applyChanges, draftRowsToSave, entryKind, flippedTwin, guessIncomeCategory, incomeCategories, maybeEntered, noteChanges, rowKeys, sameEntry, statementIds, withDraftIds, type RowChange } from "./services/ledger";
 import { registerBasesViewWhenReady } from "./basesSupport";
 import { LEDGER_VIEW_ID, ledgerViewRegistration } from "./LedgerBasesView";
 import { withCssClass } from "./services/noteClass";
@@ -34,7 +34,7 @@ async function sha256(text: string): Promise<string> {
 const OLD_PLUGIN_ID = 'ai-accounting-plugin';
 
 /** What a Flip carries into the second reading: the rows as first shown, as edited, and the AI's suggestions by row. */
-type FlipCarry = { shown: (TransactionData & { removed?: boolean })[]; edited: (TransactionData & { removed?: boolean })[]; suggested: Map<string, string> };
+type FlipCarry = { changes: Map<string, RowChange>; suggested: Map<string, string> };
 
 export default class AccountingPlugin extends Plugin {
 	private processingFiles = new Set<string>();
@@ -369,11 +369,13 @@ export default class AccountingPlugin extends Plugin {
 			for (const image of imageFiles) images.push({ data: arrayBufferToBase64(await this.app.vault.readBinary(image)), mimeType: IMAGE_TYPES[image.extension.toLowerCase()] ?? 'image/jpeg' });
 			const hash = await sha256([text, ...images.map(image => image.data)].join('\n'));
 			// The same receipt reuses its draft instead of being sent to the AI again.
-			let draft = this.settings.drafts.find(d => d.hash === hash);
+			// Only a draft for the same member: two members can drop the same receipt in their own inboxes.
+			const owner = this.determineUserForFile(file, text);
+			let draft = this.settings.drafts.find(d => d.hash === hash && d.userId === owner);
 			// Reading the open note keeps it where it is, also later when the draft is confirmed from the dashboard.
 			if (draft && !shouldArchive && draft.archive) { draft.archive = false; await this.saveSettings(); }
 			if (!draft) {
-				const userId = this.determineUserForFile(file, text);
+				const userId = owner;
 				const rows = await this.recognize(file.name, text, images,
 					() => void this.processMagicFile(file, shouldArchive, appendToArchiveMonthly));
 				if (!rows) return;
@@ -466,13 +468,18 @@ export default class AccountingPlugin extends Plugin {
 		}
 
 		let aiNote = '';
+		// Each row's name across Flips, from the rows as read (before anything the person changed is put back).
+		const keys = rowKeys(rows);
+		const spending = statement.rows.length;
+		const isIncomeRow = (i: number) => i >= spending;
+		let carried: Map<number, boolean> = new Map();
 		if (carry) {
 			// Read again after Flip: keep what the person changed in the review and the AI's earlier suggestions; ask nothing new.
-			const carried = carryEdits(rows, carry.shown, carry.edited, row => entryKind(row) === 'income');
-			rows.splice(0, rows.length, ...carried.rows);
-			for (const [i, out] of carried.removed) { if (out) leftOut.add(i); else leftOut.delete(i); }
+			const applied = applyChanges(rows, keys, carry.changes, isIncomeRow);
+			rows.splice(0, rows.length, ...applied.rows);
+			carried = applied.removed;
 			rows.forEach((row, i) => {
-				const before = carry.suggested.get(flipKey(row));
+				const before = carry.suggested.get(keys[i] ?? '');
 				if (origins[i] === 'none' && !row.category && before) { row.category = before; origins[i] = 'ai'; }
 			});
 			if (origins.some(o => o === 'none')) aiNote = tr('Read the other way round. Rows that are now spending are left for you; nothing was sent to AI again.', '已反转。变成支出的几笔留给你选，没有再发给 AI。');
@@ -516,29 +523,47 @@ export default class AccountingPlugin extends Plugin {
 		const userId = this.settings.currentUser || this.settings.users[0]?.id || 'default';
 		const userName = this.settings.users.find(u => u.id === userId)?.name || '';
 		const suggested = new Map(rows.flatMap((row, i) => origins[i] === 'ai' ? [[i, row.category] as [number, string]] : []));
-		// What the review first showed, so a Flip can tell what the person changed; kept from the first reading through
-		// any number of Flips.
-		const shown = carry?.shown ?? rows.map((row, i) => ({ ...row, removed: leftOut.has(i) }));
-		const suggestedByKey = new Map([...suggested].map(([i, category]) => [flipKey(rows[i]!), category] as [string, string]));
+		const suggestedByKey = new Map([...(carry?.suggested ?? []), ...[...suggested].map(([i, category]) => [keys[i] ?? '', category] as [string, string])]);
+		// An entry an earlier version saved with the other sign is corrected by this row, not repeated beside it.
+		const userLedger = (await this.dataService.getAllData()).filter(s => (s.userId ?? 'default') === userId).flatMap(s => s.transactions);
+		const twins = new Map<number, TransactionRecord>();
+		rows.forEach((row, i) => { const twin = userLedger.find(tx => flippedTwin(row, tx)); if (twin) twins.set(i, twin); });
 		// Rows that may already be in this member's ledger start left out; the review says why.
 		const duplicates = await this.findDuplicates(rows, userId);
+		for (const i of twins.keys()) duplicates.delete(i);
 		for (const i of duplicates.keys()) leftOut.add(i);
+		// What the person decided in an earlier review of this statement wins over the defaults.
+		for (const [i, out] of carried) { if (out) leftOut.add(i); else leftOut.delete(i); }
+		// The rows as this review shows them, so a Flip can tell what the person changed here.
+		const shown = rows.map((row, i) => ({ ...row, removed: leftOut.has(i) }));
 		const reviewed = await new ReviewImportModal(this.app, rows, userName, name, { text: summary }, tr('Statement draft', '账单草稿'), {
 			duplicates,
+			replaces: new Map([...twins].map(([i, tx]) => [i, `${tx.amount > 0 ? '+' : ''}${tx.amount} ${tx.currency}`])),
 			suggested,
 			leftOut,
 			// One signed amount column: if spending and money in came out the wrong way round, read it again flipped.
-			...(statement.signed ? { onFlip: (edited: FlipCarry['edited']) => { void this.importStatement(name, bytes, !flip, { shown, edited, suggested: suggestedByKey }); } } : {})
+			...(statement.signed ? { onFlip: (edited: (TransactionData & { removed?: boolean })[]) => {
+				void this.importStatement(name, bytes, !flip, { changes: noteChanges(carry?.changes ?? new Map<string, RowChange>(), keys, shown, edited, isIncomeRow), suggested: suggestedByKey });
+			} } : {})
 		}).review();
 		if (!reviewed?.length) return;
-		const fresh = reviewed;
+		// Corrections first: each twin is rewritten in place with the sign and choices made here.
+		const fixes = reviewed.flatMap(row => {
+			const twin = userLedger.find(tx => flippedTwin(row, tx));
+			return twin ? [{ twin, row }] : [];
+		});
+		const fresh = reviewed.filter(row => !fixes.some(fix => fix.row === row));
 		try {
-			if (!(await this.saveTransactions(fresh, userId, row => `csv-${statementRowId(row)}`))) return;
+			for (const { twin, row } of fixes) {
+				await this.dataService.updateTransaction(twin, { ...twin, amount: Number(row.amount), baseAmount: twin.amount ? twin.baseAmount * (Number(row.amount) / twin.amount) : twin.baseAmount, category: row.category || twin.category });
+			}
+			const ids = statementIds(fresh);
+			if (fresh.length && !(await this.saveTransactions(fresh, userId, (_row, index) => ids[index]!))) return;
 		} catch (error) {
 			new Notice((error as Error).message, 7000);
 			return;
 		}
-		new Notice(tr(`Entered ${fresh.length} transaction(s) from ${name}.`, `已从 ${name} 入账 ${fresh.length} 笔。`));
+		new Notice(tr(`Entered ${fresh.length} transaction(s) from ${name}${fixes.length ? `; corrected ${fixes.length} entered the other way round before` : ''}.`, `已从 ${name} 入账 ${fresh.length} 笔${fixes.length ? `，改正之前记反的 ${fixes.length} 笔` : ''}。`));
 		this.refreshDashboards();
 	}
 
@@ -572,7 +597,8 @@ export default class AccountingPlugin extends Plugin {
 		// Only the ledgers of the member the rows go to: the same purchase by two people is two purchases.
 		const existing = (await this.dataService.getAllData()).filter(s => !userId || (s.userId ?? 'default') === userId).flatMap(s => s.transactions);
 		rows.forEach((row, index) => {
-			const match = existing.find(tx => maybeEntered(row, tx) && (!row.id || tx.id !== row.id));
+			// Another entry of the same day and size, or the entry saved under this row's own id (perhaps corrected since).
+			const match = existing.find(tx => (maybeEntered(row, tx) && (!row.id || tx.id !== row.id)) || sameEntry(row, tx));
 			if (match) found.set(index, match.description || match.category);
 		});
 		return found;
@@ -611,12 +637,11 @@ export default class AccountingPlugin extends Plugin {
 		new Notice(toSave.length
 			? tr(`Entered ${toSave.length} transaction(s)${userName ? ` for ${userName}` : ''}.`, `已入账 ${toSave.length} 笔${userName ? `（${userName}）` : ''}。`)
 			: tr('Everything chosen is already in the ledger.', '选中的都已在账本里。'));
-		if (file && draft.appendArchive) await this.appendContentToArchiveMonthly(months.length > 0 ? months : [this.getCurrentYearMonth()], file, await this.app.vault.read(file));
-		if (file && draft.archive && !keepOriginal) {
-			// A file changed since it was read holds more than what was entered: keep it.
-			if ((await this.sourceHash(file)) === draft.hash) await this.archiveFile(file);
-			else new Notice(tr(`${file.name} changed since it was read, so it was kept where it is.`, `${file.name} 在识别后改过，已保留原处。`), 8000);
-		}
+		// A file changed since it was read holds more than what was entered: neither copied nor moved.
+		const unchanged = file ? (await this.sourceHash(file)) === draft.hash : false;
+		if (file && !unchanged && (draft.appendArchive || (draft.archive && !keepOriginal))) new Notice(tr(`${file.name} changed since it was read, so it was kept where it is and not copied to the archive.`, `${file.name} 在识别后改过，已保留原处，也没有复制进归档。`), 8000);
+		if (file && unchanged && draft.appendArchive) await this.appendContentToArchiveMonthly(months.length > 0 ? months : [this.getCurrentYearMonth()], file, await this.app.vault.read(file));
+		if (file && unchanged && draft.archive && !keepOriginal) await this.archiveFile(file);
 	}
 
 	openSettings() {

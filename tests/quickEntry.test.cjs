@@ -88,3 +88,12 @@ test('a comma between a date and a number is not a decimal comma; English income
  const lunch=p('ACME lunch 26',{...ctx,memory:m,categories:m.categories});
  assert.ok(!/^Income/i.test(String(lunch.category)));
 });
+
+// 2026-12-11 re-review round 2.
+test('AMAZON_REFUND is a refund; "12,50 ice" is not a decimal comma but "coffee12,50 EUR" is; ACME lunch is not pay',()=>{
+ assert.equal(p('AMAZON_REFUND 50 USD',ctx).kind,'refund');
+ assert.equal(p('coffee12,50 EUR',ctx).amount,12.5);
+ assert.notEqual(p('coffee 12,50 ice',ctx).amount,12.5);
+ const lunch=p('ACME lunch 26',{...ctx,categories:['Income / ACME','餐饮美食']});
+ assert.ok(!/^Income/i.test(String(lunch.category)));
+});

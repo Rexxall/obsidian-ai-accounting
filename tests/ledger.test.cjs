@@ -111,19 +111,20 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
 {
  const L=load('src/services/ledger.ts');
  test('Flip keeps what was edited in the review, and the category only where the row keeps its kind',()=>{
-  const isIncome=r=>String(r.category).startsWith('收入');
   const shown=[{date:'2026-12-01',description:'SHOP',category:'购物消费',amount:30,currency:'USD',paymentMethod:''},{date:'2026-12-02',description:'DEPOSIT',category:'收入 / 其他收入',amount:50,currency:'USD',paymentMethod:'',removed:true}];
   const edited=[{...shown[0],date:'2026-12-03',category:'餐饮美食'},{...shown[1],description:'Pay from Kaze',removed:false}];
-  // Flipped: SHOP becomes a refund (still spending, negative); DEPOSIT becomes spending.
-  const fresh=[{date:'2026-12-01',description:'SHOP',category:'',amount:-30,currency:'USD',paymentMethod:''},{date:'2026-12-02',description:'DEPOSIT',category:'',amount:50,currency:'USD',paymentMethod:''}];
-  const out=L.carryEdits(fresh,shown,edited,isIncome);
-  assert.equal(out.rows[0].date,'2026-12-03');
-  assert.equal(out.rows[0].category,'餐饮美食');
-  assert.equal(out.rows[0].amount,-30,'the new reading decides the sign');
-  assert.equal(out.rows[1].description,'Pay from Kaze');
-  assert.equal(out.rows[1].category,'','an income category is not carried to a row that is now spending');
-  assert.equal(out.removed.get(1),false,'switched back in by the person, so it stays in');
-  assert.equal(out.removed.has(0),false);
+  const keys=L.rowKeys(shown);
+  const changes=L.noteChanges(new Map(),keys,shown,edited,i=>i>=1);
+  // Flipped: SHOP becomes a refund (still spending, negative); DEPOSIT becomes spending. Order as the new reading lists them.
+  const fresh=[{date:'2026-12-02',description:'DEPOSIT',category:'',amount:50,currency:'USD',paymentMethod:''},{date:'2026-12-01',description:'SHOP',category:'',amount:-30,currency:'USD',paymentMethod:''}];
+  const out=L.applyChanges(fresh,L.rowKeys(fresh),changes,()=>false);
+  assert.equal(out.rows[1].date,'2026-12-03');
+  assert.equal(out.rows[1].category,'餐饮美食');
+  assert.equal(out.rows[1].amount,-30,'the new reading decides the sign');
+  assert.equal(out.rows[0].description,'Pay from Kaze');
+  assert.equal(out.rows[0].category,'','an income category is not carried to a row that is now spending');
+  assert.equal(out.removed.get(0),false,'switched back in by the person, so it stays in');
+  assert.equal(out.removed.has(1),false);
  });
  test('a Flip does not ask AI again',()=>{
   const src=require('node:fs').readFileSync('src/main.ts','utf8');
@@ -164,10 +165,73 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
  test('Flip keys include the currency, and a corrected amount keeps its size under the new sign',()=>{
   assert.notEqual(L.flipKey({date:'d',description:'x',amount:5,currency:'USD'}),L.flipKey({date:'d',description:'x',amount:5,currency:'EUR'}));
   const shown=[{date:'d',description:'x',category:'',amount:25,currency:'USD'}];
-  const out=L.carryEdits([{date:'d',description:'x',category:'',amount:-25,currency:'USD'}],shown,[{...shown[0],amount:99}],()=>false);
-  assert.equal(out.rows[0].amount,-99);
+  const changes=L.noteChanges(new Map(),L.rowKeys(shown),shown,[{...shown[0],amount:99}],()=>false);
+  const fresh=[{date:'d',description:'x',category:'',amount:-25,currency:'USD'}];
+  assert.equal(L.applyChanges(fresh,L.rowKeys(fresh),changes,()=>false).rows[0].amount,-99);
  });
- test('a second Flip compares with the rows as first shown, so the first round of edits stays',()=>{
-  assert.match(require('node:fs').readFileSync('src/main.ts','utf8'),/const shown = carry\?\.shown \?\?/);
+ // Re-review round 2: DEP +500 then SHOP -25, only the spending ticked; flipping twice must give back the first reading.
+ test('two Flips in a row put every choice back on its own row, whatever the order of the readings',()=>{
+  const r1=[{date:'d',description:'SHOP',category:'购物消费',amount:25,currency:'USD'},{date:'d',description:'DEP',category:'收入 / 其他收入',amount:500,currency:'USD'}];
+  const shown1=r1.map((r,i)=>({...r,removed:i===1}));
+  const k1=L.rowKeys(r1);
+  const c1=L.noteChanges(new Map(),k1,shown1,shown1.map(r=>({...r})),i=>i>=1);
+  // Second reading lists DEP first as spending and SHOP as money in.
+  const r2=[{date:'d',description:'DEP',category:'',amount:500,currency:'USD'},{date:'d',description:'SHOP',category:'',amount:-25,currency:'USD'}];
+  const k2=L.rowKeys(r2);
+  const a2=L.applyChanges(r2,k2,c1,i=>i>=1);
+  const shown2=a2.rows.map((r,i)=>({...r,removed:i===0}));
+  const c2=L.noteChanges(c1,k2,shown2,shown2.map(r=>({...r})),i=>i>=1);
+  // Third reading = first again.
+  const a3=L.applyChanges(r1.map(r=>({...r,category:''})),k1,c2,i=>i>=1);
+  assert.equal(a3.removed.size,0,'nothing the person did not touch is forced in or out');
+  assert.deepEqual(k1.slice().sort(),k2.slice().sort(),'the same names in both readings');
+ });
+ test('two identical lines keep their own names',()=>{
+  const k=L.rowKeys([{date:'d',description:'BUS',amount:-5,currency:'JPY'},{date:'d',description:'BUS',amount:-5,currency:'JPY'}]);
+  assert.notEqual(k[0],k[1]);
+ });
+ test('what the person decided wins over the duplicate default after a Flip',()=>{
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.ok(main.indexOf('for (const i of duplicates.keys()) leftOut.add(i);')<main.indexOf('for (const [i, out] of carried)'));
+ });
+}
+
+// 2026-12-11 re-review round 2.
+{
+ const L=load('src/services/ledger.ts');
+ test('a corrected receipt read again is shown as entered, so 80 and 100 are not both kept',()=>{
+  const tx={id:'abc-0',date:'2026-12-01',description:'Lunch',amount:80,currency:'JPY'};
+  assert.equal(L.sameEntry({id:'abc-0',date:'2026-12-01',description:'Lunch',amount:100,currency:'JPY'},tx),true);
+  assert.equal(L.sameEntry({id:'abc-0',date:'2026-12-01',description:'Dinner',amount:100,currency:'JPY'},tx),false);
+ });
+ test('a row without an amount is never taken for an entry',()=>{
+  assert.equal(L.maybeEntered({date:'d',description:'Lunch',amount:NaN,currency:'JPY'},{date:'d',description:'x',amount:1,currency:'JPY'}),false);
+ });
+ test('a row taking the number of an entry in another currency gets its own id',()=>{
+  const out=L.draftRowsToSave([{id:'s-0',date:'d',description:'Shop',amount:10,currency:'EUR'}],[{id:'s-0',date:'d',description:'Shop',amount:10,currency:'USD'}],'s');
+  assert.notEqual(out[0].id,'s-0');
+ });
+ test('two identical statement lines both get saved',()=>{
+  const ids=L.statementIds([{date:'d',description:'BUS',amount:5,currency:'JPY'},{date:'d',description:'BUS',amount:5,currency:'JPY'}]);
+  assert.notEqual(ids[0],ids[1]);
+  assert.match(ids[0],/^csv-[0-9a-z]+$/,'the first keeps the id earlier imports gave it');
+ });
+ test('a refund 0.11.0 entered as +30 is corrected by the new reading, not repeated (100 spent, 30 back: 70)',()=>{
+  const old={id:'csv-x',date:'2026-11-20',description:'REFUND SHOP',amount:30,currency:'JPY'};
+  assert.equal(L.flippedTwin({date:'2026-11-20',description:'REFUND SHOP',amount:-30,currency:'JPY'},old),true);
+  assert.equal(L.flippedTwin({date:'2026-11-20',description:'REFUND SHOP',amount:30,currency:'JPY'},old),false,'the same sign is a repeat, not a correction');
+  assert.equal(L.flippedTwin({date:'2026-11-20',description:'REFUND SHOP',amount:-30,currency:'JPY'},{...old,id:'abc-0'}),false,'only statement entries');
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.match(main,/await this\.dataService\.updateTransaction\(twin,/);
+ });
+}
+{
+ test('a draft is reused only for the same member; new members get their own folder; a changed note is neither moved nor copied',()=>{
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.match(main,/drafts\.find\(d => d\.hash === hash && d\.userId === owner\)/);
+  assert.match(main,/if \(file && unchanged && draft\.appendArchive\)/);
+  assert.match(main,/if \(file && unchanged && draft\.archive && !keepOriginal\)/);
+  const settings=require('node:fs').readFileSync('src/settings.ts','utf8');
+  assert.match(settings,/s\.users\.some\(user => user\.folder === folder\)/);
  });
 }

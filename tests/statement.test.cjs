@@ -283,3 +283,25 @@ test('European decimals: "12,50" is 12.50 and "1.234,56" is 1234.56; "1,540" is 
  assert.equal(parseAmount('1,234.56'),1234.56);
  assert.equal(parseAmount('12.50'),12.5);
 });
+
+// 2026-12-11 re-review round 2.
+test('an all-positive file with a Credit label still reads Purchase as spending (as 0.11.0)',()=>{
+ const s=readStatement('Date,Type,Description,Amount\n2026-12-01,Credit,Salary,500\n2026-12-02,Purchase,Lunch,25\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['Lunch',25]]);
+ assert.deepEqual(plain(s.incomeRows.map(r=>[r.description,r.amount])),[['Salary',500]]);
+});
+test('"Transfer fee" is a charge; a Transfer under "Transaction Type" stays a transfer and never goes to AI',()=>{
+ const s=readStatement('Date,Type,Description,Amount\n2026-12-01,Transfer fee,BANK,-15\n2026-12-02,Purchase,SHOP,-25\n','USD');
+ assert.equal(s.rows.find(r=>r.description==='BANK').hint===undefined||s.rows.find(r=>r.description==='BANK').hint!=='转账',true);
+ const t=readStatement('Date,Transaction Type,Description,Amount\n2026-12-01,Transfer,To own savings,-500\n2026-12-02,Purchase,SHOP,-25\n','USD');
+ assert.equal(t.rows.find(r=>r.description==='To own savings').hint,'转账');
+});
+test('three deposits with a rising balance are money in, oldest first',()=>{
+ const s=readStatement('Date,Description,Amount,Balance\n2026-12-01,DEP,100,500\n2026-12-02,DEP,100,600\n2026-12-03,DEP,100,700\n','USD');
+ assert.equal(s.incomeRows.length,3);
+ assert.equal(s.rows.length,0);
+});
+test('a refund written AMAZON_REFUND is a refund',()=>{
+ const s=readStatement('Date,Description,Amount\n2026-12-01,SHOP,-100\n2026-12-02,AMAZON_REFUND,30\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['SHOP',100],['AMAZON_REFUND',-30]]);
+});

@@ -39,12 +39,12 @@ test('a receipt read by agy on this computer is not left in its conversation his
 test('reading the open note never archives or trashes it, even through a draft the inbox made', () => {
 	const main = readFileSync('src/main.ts', 'utf8');
 	assert.match(main, /await this\.reviewDraft\(draft, !shouldArchive\);/);
-	assert.match(main, /if \(file && draft\.archive && !keepOriginal\) \{/);
+	assert.match(main, /if \(file && unchanged && draft\.archive && !keepOriginal\) await this\.archiveFile\(file\);/);
 	assert.match(main, /await this\.processMagicFile\(file, false, true\);/);
 });
 
 test('a reused draft from the open note stays "keep the original", and a changed file is never archived', () => {
 	const main = readFileSync('src/main.ts', 'utf8');
 	assert.match(main, /if \(draft && !shouldArchive && draft\.archive\) \{ draft\.archive = false; await this\.saveSettings\(\); \}/);
-	assert.match(main, /if \(\(await this\.sourceHash\(file\)\) === draft\.hash\) await this\.archiveFile\(file\);/);
+	assert.match(main, /const unchanged = file \? \(await this\.sourceHash\(file\)\) === draft\.hash : false;/);
 });

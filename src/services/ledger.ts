@@ -140,7 +140,7 @@ export function draftRowsToSave<T extends Row>(rows: T[], existing: Row[], stem:
     const byId = new Map(existing.filter(tx => tx.id).map(tx => [tx.id!, tx]));
     return rows.map(row => {
         const other = row.id ? byId.get(row.id) : undefined;
-        const same = other && other.date === row.date && Math.abs(other.amount - row.amount) < 0.005 && (other.description ?? '') === (row.description ?? '');
+        const same = other && other.date === row.date && Math.abs(other.amount - row.amount) < 0.005 && other.currency === row.currency && (other.description ?? '') === (row.description ?? '');
         return other && !same ? { ...row, id: `${stem}-${statementRowId(row)}` } : row;
     });
 }
@@ -151,8 +151,39 @@ export function draftRowsToSave<T extends Row>(rows: T[], existing: Row[], stem:
  * (an earlier version may have guessed another currency). Only a hint: the review leaves such rows out by default.
  */
 export function maybeEntered(row: Row, tx: Row): boolean {
+    // A row without a readable amount matches nothing (NaN would otherwise sit within any distance test).
+    if (!Number.isFinite(Number(row.amount)) || !Number.isFinite(Number(tx.amount))) return false;
     if (tx.date !== row.date || Math.abs(Math.abs(tx.amount) - Math.abs(Number(row.amount))) >= 0.005) return false;
     return tx.currency === row.currency || (!!row.description && (tx.description ?? '') === row.description);
+}
+
+/**
+ * The entry saved under this row's own id is this row, perhaps with a corrected amount: same day and same
+ * description. Re-reading the source then gives the same row again, which the review shows as entered.
+ */
+export function sameEntry(row: Row, tx: Row): boolean {
+    return !!row.id && tx.id === row.id && tx.date === row.date && (tx.description ?? '') === (row.description ?? '');
+}
+
+/**
+ * An entry an earlier reading of a statement saved with the other sign (0.11.0 read some refunds as spending):
+ * same day, text, currency and size. Entering the row corrects that entry instead of adding a second one.
+ */
+export function flippedTwin(row: Row, tx: Row): boolean {
+    const a = Number(row.amount);
+    return !!tx.id?.startsWith('csv-') && Number.isFinite(a) && a !== 0 && tx.date === row.date && (tx.description ?? '') === (row.description ?? '')
+        && tx.currency === row.currency && Math.abs(tx.amount + a) < 0.005;
+}
+
+/** Statement ids for rows about to be saved: a repeated identical line (two bus fares) gets -2, -3… so each is kept. */
+export function statementIds(rows: Row[]): string[] {
+    const seen = new Map<string, number>();
+    return rows.map(row => {
+        const id = `csv-${statementRowId(row)}`;
+        const n = (seen.get(id) ?? 0) + 1;
+        seen.set(id, n);
+        return n === 1 ? id : `${id}-${n}`;
+    });
 }
 
 /** An entry split evenly between members: "Lunch (AA)", or "AA" when it had no description. */
@@ -172,30 +203,61 @@ export function flipKey(row: { date: string; description?: string; amount: numbe
     return `${row.date}|${row.description ?? ''}|${Math.abs(Number(row.amount)).toFixed(2)}|${row.currency ?? ''}`;
 }
 
-type Edited = { date: string; description: string; category: string; amount: number; currency: string; paymentMethod?: string; removed?: boolean };
+type Edited = { date: string; description?: string; category: string; amount: number; currency: string; paymentMethod?: string; removed?: boolean };
+
+/** What the person changed on one statement row in a review; collected across Flips. */
+export type RowChange = { date?: string; description?: string; currency?: string; paymentMethod?: string; category?: string; categoryIncome?: boolean; size?: number; removed?: boolean };
 
 /**
- * Carries what the person changed in the review over to the same rows read the other way round. Changes are taken
- * against the rows as first shown (by the same key), so untouched fields follow the new reading. The category is
- * kept only where the row stays spending or stays income.
+ * A name for each row of a reading that stays the same whichever way the statement is read: its date, text, size
+ * and currency, plus a count for identical lines. The rows' order may change between readings; these names do not.
  */
-export function carryEdits<T extends Edited>(fresh: T[], shown: Edited[], edited: Edited[], isIncome: (row: Edited) => boolean): { rows: T[]; removed: Map<number, boolean> } {
-    const byKey = new Map<string, { before: Edited; after: Edited }>();
-    shown.forEach((before, i) => { const after = edited[i]; if (after) byKey.set(flipKey(before), { before, after }); });
-    // Only a left-out switch the person turned is carried; otherwise the new reading's default applies.
+export function rowKeys(rows: { date: string; description?: string; amount: number; currency?: string }[]): string[] {
+    const seen = new Map<string, number>();
+    return rows.map(row => {
+        const key = flipKey(row);
+        const n = seen.get(key) ?? 0;
+        seen.set(key, n + 1);
+        return `${key}#${n}`;
+    });
+}
+
+/** Adds what changed between the rows as a review showed them and as they were left, to the changes so far. */
+export function noteChanges(changes: Map<string, RowChange>, keys: string[], shown: Edited[], edited: Edited[], isIncome: (index: number) => boolean): Map<string, RowChange> {
+    const out = new Map(changes);
+    keys.forEach((key, i) => {
+        const before = shown[i];
+        const after = edited[i];
+        if (!before || !after) return;
+        const change: RowChange = { ...(out.get(key) ?? {}) };
+        for (const field of ['date', 'description', 'currency', 'paymentMethod'] as const) {
+            if ((after[field] ?? '') !== (before[field] ?? '')) change[field] = after[field] ?? '';
+        }
+        if (after.category !== before.category) { change.category = after.category; change.categoryIncome = isIncome(i); }
+        if (Math.abs(Number(after.amount)) !== Math.abs(Number(before.amount))) change.size = Math.abs(Number(after.amount));
+        if (!!after.removed !== !!before.removed) change.removed = !!after.removed;
+        if (Object.keys(change).length) out.set(key, change);
+    });
+    return out;
+}
+
+/**
+ * The changes put on the rows of a new reading, by name, so a row keeps them however often it is flipped and
+ * wherever it lands. A category goes along only where the row stays spending or stays income; a corrected
+ * amount keeps its size and takes the new sign. Returns which rows the person put in or left out.
+ */
+export function applyChanges<T extends Edited>(fresh: T[], keys: string[], changes: Map<string, RowChange>, isIncome: (index: number) => boolean): { rows: T[]; removed: Map<number, boolean> } {
     const removed = new Map<number, boolean>();
     const rows = fresh.map((row, i) => {
-        const hit = byKey.get(flipKey(row));
-        if (!hit) return row;
-        const { before, after } = hit;
+        const change = changes.get(keys[i] ?? '');
+        if (!change) return row;
         const next = { ...row };
-        for (const key of ['date', 'description', 'currency', 'paymentMethod'] as const) {
-            if (after[key] !== before[key]) (next as Edited)[key] = after[key] as string;
+        for (const field of ['date', 'description', 'currency', 'paymentMethod'] as const) {
+            if (change[field] !== undefined) (next as Edited)[field] = change[field];
         }
-        if (after.category !== before.category && isIncome(before) === isIncome(row)) next.category = after.category;
-        // A corrected amount keeps its size; the new reading decides its sign.
-        if (Math.abs(Number(after.amount)) !== Math.abs(Number(before.amount))) next.amount = Math.sign(Number(row.amount) || 1) * Math.abs(Number(after.amount));
-        if (!!after.removed !== !!before.removed) removed.set(i, !!after.removed);
+        if (change.category !== undefined && change.categoryIncome === isIncome(i)) next.category = change.category;
+        if (change.size !== undefined) next.amount = Math.sign(Number(row.amount) || 1) * change.size;
+        if (change.removed !== undefined) removed.set(i, change.removed);
         return next;
     });
     return { rows, removed };

@@ -83,7 +83,8 @@ const CATEGORY_WORDS: [RegExp, string][] = [
 ];
 
 // "refund" as a word: "nonrefundable" is not one.
-const REFUND = /退款|退货|返金|返品|\brefund(?:ed|s)?\b/i;
+// "AMAZON_REFUND" is one too: an underscore separates words here.
+const REFUND = /退款|退货|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])/i;
 const FILLER = /^(?:花了|花|用了|付了|买了|买|spent|paid|for|on|at|で|に|を|の)$/i;
 
 function pad(n: number): string { return String(n).padStart(2, '0'); }
@@ -182,7 +183,7 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
     const tokens = line.normalize('NFKC')
         // A letter right before a number starts a new word, except 月 in "12月5日" (and dates' own - / .).
         // "12,50 EUR": a decimal comma only right before a currency, so "12/5,20 EUR" stays a date and an amount.
-        .replace(/(^|[\s])(\d+),(\d{1,2})(?=\s*(?:[A-Za-z]{3}\b|[€£$¥￥円元]))/g, '$1$2.$3')
+        .replace(/(^|[^\d.,/-])(\d+),(\d{1,2})(?=\s*(?:[A-Z]{3}\b|(?:eur|usd|gbp|jpy|cny|rmb|hkd|twd|krw|chf|aud|cad|sgd|thb)\b|[€£$¥￥円元]))/g, '$1$2.$3')
         .replace(/(\p{L})((?:US\$|HK\$|NT\$|[$€£₩¥￥])?\d)/gu, (whole, letter: string, num: string, at: number, all: string) =>
             // 月 in "12月5日" stays; so do the letters of US$, HK$ and NT$.
             letter === '月' || (num.startsWith('$') && /(?:US|HK|NT)$/.test(all.slice(Math.max(0, at - 1), at + 1))) ? whole : `${letter} ${num}`)
@@ -237,7 +238,8 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
     const remembered = recalled && entryKind({ category: recalled }) !== 'income' ? recalled : null;
     if (remembered) { category = remembered; categoryFrom = 'history'; }
     else {
-        const known = fromKnownCategories(cleaned, ctx.categories);
+        // Only spending categories by name: a line about lunch at ACME is not pay from "Income / ACME".
+        const known = fromKnownCategories(cleaned, ctx.categories.filter(name => entryKind({ category: name }) !== 'income'));
         const word = known ? null : CATEGORY_WORDS.find(([pattern]) => pattern.test(cleaned));
         if (known) { category = known; categoryFrom = 'word'; }
         else if (word) { category = word[1]; categoryFrom = 'word'; }
