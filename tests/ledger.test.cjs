@@ -85,3 +85,76 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
  assert.deepEqual(ids,['a'.repeat(32)+'-0','a'.repeat(32)+'-1','own']);
  assert.equal(rows[0].id,undefined,'the draft itself is not changed');
 });
+
+// 2026-12-11 review: entering the same statement or draft again after updating from 0.10.1 must not enter rows twice.
+{
+ const L=load('src/services/ledger.ts');
+ test('a statement row read with the other sign by 0.10.1 is recognised as already entered',()=>{
+  const row={date:'2026-11-20',description:'REFUND SHOP',amount:-30,currency:'JPY'};
+  const ids=L.statementRowIds(row);
+  assert.equal(ids.length,2);
+  assert.equal(ids[0],`csv-${L.statementRowId(row)}`);
+  assert.equal(ids[1],`csv-${L.statementRowId({...row,amount:30})}`,'0.10.1 entered this refund as +30');
+  assert.notEqual(ids[0],ids[1]);
+ });
+ test('a draft row already entered from the same draft is found by its content, whatever number it got',()=>{
+  const stem='abc';
+  const existing=[{id:'abc-0',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}];
+  // 0.10.1 numbered B as -0 (first of the rows chosen); this version numbers it -1 (its place in the draft).
+  assert.equal(L.enteredFromDraft({id:'abc-1',date:'2026-11-02',description:'B',amount:5,currency:'JPY'},existing,stem),true);
+  assert.equal(L.enteredFromDraft({id:'abc-0',date:'2026-11-01',description:'A',amount:3,currency:'JPY'},existing,stem),false,'A was never entered, even though its number is taken');
+  assert.equal(L.enteredFromDraft({id:'abc-1',date:'2026-11-02',description:'B',amount:5,currency:'JPY'},[{...existing[0],id:'other-0'}],stem),false,'a row from another draft is not this one');
+ });
+}
+{
+ const L=load('src/services/ledger.ts');
+ test('rows to save from a draft: entered ones are left out, and a row whose number another row took gets its own id',()=>{
+  const stem='abc';
+  const existing=[{id:'abc-0',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}];
+  const rows=[{id:'abc-0',date:'2026-11-01',description:'A',amount:3,currency:'JPY'},{id:'abc-1',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}];
+  const out=L.draftRowsToSave(rows,existing,stem);
+  assert.equal(out.length,1);
+  assert.equal(out[0].description,'A');
+  assert.notEqual(out[0].id,'abc-0');
+  assert.ok(out[0].id.startsWith('abc-'));
+  // The same retry gives the same id, so a third try is recognised.
+  assert.equal(L.draftRowsToSave(rows,existing,stem)[0].id,out[0].id);
+ });
+}
+{
+ const L=load('src/services/ledger.ts');
+ test('a split with no description (written AA) counts as split, so it cannot be split again',()=>{
+  assert.equal(L.isSplitEntry('AA'),true);
+  assert.equal(L.isSplitEntry('Lunch (AA)'),true);
+  assert.equal(L.isSplitEntry('AAA batteries'),false);
+  assert.equal(L.isSplitEntry('Lunch'),false);
+  assert.equal(L.splitDescription(''),'AA');
+  assert.equal(L.splitDescription('Lunch'),'Lunch (AA)');
+ });
+ test('every split check in the dashboard goes through the same rule',()=>{
+  const src=require('node:fs').readFileSync('src/DashboardView.ts','utf8');
+  assert.doesNotMatch(src,/includes\('\(AA\)'\)/);
+ });
+}
+{
+ const L=load('src/services/ledger.ts');
+ test('Flip keeps what was edited in the review, and the category only where the row keeps its kind',()=>{
+  const isIncome=r=>String(r.category).startsWith('收入');
+  const shown=[{date:'2026-12-01',description:'SHOP',category:'购物消费',amount:30,currency:'USD',paymentMethod:''},{date:'2026-12-02',description:'DEPOSIT',category:'收入 / 其他收入',amount:50,currency:'USD',paymentMethod:'',removed:true}];
+  const edited=[{...shown[0],date:'2026-12-03',category:'餐饮美食'},{...shown[1],description:'Pay from Kaze',removed:false}];
+  // Flipped: SHOP becomes a refund (still spending, negative); DEPOSIT becomes spending.
+  const fresh=[{date:'2026-12-01',description:'SHOP',category:'',amount:-30,currency:'USD',paymentMethod:''},{date:'2026-12-02',description:'DEPOSIT',category:'',amount:50,currency:'USD',paymentMethod:''}];
+  const out=L.carryEdits(fresh,shown,edited,isIncome);
+  assert.equal(out.rows[0].date,'2026-12-03');
+  assert.equal(out.rows[0].category,'餐饮美食');
+  assert.equal(out.rows[0].amount,-30,'the new reading decides the sign');
+  assert.equal(out.rows[1].description,'Pay from Kaze');
+  assert.equal(out.rows[1].category,'','an income category is not carried to a row that is now spending');
+  assert.equal(out.removed.get(1),false,'switched back in by the person, so it stays in');
+  assert.equal(out.removed.has(0),false);
+ });
+ test('a Flip does not ask AI again',()=>{
+  const src=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.match(src,/const questions: CategoryQuestion\[\] = carry \? \[\] :/);
+ });
+}

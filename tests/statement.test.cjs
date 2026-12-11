@@ -224,3 +224,30 @@ test('a direction column in Japanese or English says which way each row went',()
  const b=readStatement(both,'CNY');
  assert.deepEqual(plain(b.rows.map(r=>[r.description,r.amount])),[['ミナト',800]]);assert.equal(b.income,1);
 });
+
+// 2026-12-11 review: files 0.10.1 read correctly read the same way again. Expected values are 0.10.1's own output.
+test('a Type column (read since 0.10.1) still files a row it cannot place as a transfer, kept away from AI',()=>{
+ const s=readStatement('Date,Type,Description,Amount\n2026-12-01,Transfer,To own savings,-500\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount,r.hint])),[['To own savings',500,'转账']]);
+});
+test('cancelled rows and loan interest do not decide which sign is spending',()=>{
+ const st=readStatement('Date,Description,Amount,Status\n2026-12-01,SHOP,-25,posted\n2026-12-02,DEPOSIT,500,posted\n2026-12-03,REFUND,-10,cancelled\n','USD');
+ assert.deepEqual(plain(st.rows.map(r=>[r.description,r.amount])),[['SHOP',25]]);
+ assert.deepEqual(plain(st.incomeRows.map(r=>[r.description,r.amount])),[['DEPOSIT',500]]);
+ const li=readStatement('Date,Description,Amount\n2026-12-01,SHOP,-25\n2026-12-02,DEPOSIT,500\n2026-12-03,LOAN INTEREST,-10\n','USD');
+ assert.deepEqual(plain(li.rows.map(r=>[r.description,r.amount])),[['SHOP',25],['LOAN INTEREST',10]]);
+ assert.deepEqual(plain(li.incomeRows.map(r=>r.description)),['DEPOSIT']);
+});
+test('separate Debit and Credit columns win over a type column, and labelled rows tell the sign of the others',()=>{
+ const dc=readStatement('Date,Transaction Type,Description,Amount,Debit,Credit\n2026-12-01,ATM,CASH,20,20,\n2026-12-02,Transfer,DEP,500,,500\n','USD');
+ assert.deepEqual(plain(dc.rows.map(r=>[r.description,r.amount])),[['CASH',20]]);
+ assert.deepEqual(plain(dc.incomeRows.map(r=>[r.description,r.amount])),[['DEP',500]]);
+ const lab=readStatement('Date,Transaction Type,Description,Amount\n2026-12-01,Debit,SHOP,-25\n2026-12-02,Transfer in,DEP,500\n','USD');
+ assert.deepEqual(plain(lab.rows.map(r=>[r.description,r.amount])),[['SHOP',25]]);
+ assert.deepEqual(plain(lab.incomeRows.map(r=>[r.description,r.amount])),[['DEP',500]]);
+});
+test('a 利用者 column alone does not make a bank file a card statement; the balance decides',()=>{
+ const s=readStatement('Date,利用者,Description,Amount,Balance\n2026-12-01,本人,A,-10,100\n2026-12-02,本人,B,500,600\n2026-12-03,本人,C,-20,580\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['A',10],['C',20]]);
+ assert.deepEqual(plain(s.incomeRows.map(r=>[r.description,r.amount])),[['B',500]]);
+});

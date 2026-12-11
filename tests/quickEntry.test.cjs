@@ -60,3 +60,22 @@ test('no amount gives null so nothing is saved',()=>{
 test('known payment methods, most used first',()=>{
  assert.deepEqual(plain(knownMethods([{paymentMethod:'现金'},{paymentMethod:'PayPay'},{paymentMethod:'PayPay'},{paymentMethod:'未分类'},{paymentMethod:''}])),['PayPay','现金']);
 });
+
+// 2026-12-11 review
+test('HK$ and NT$ stay with the number; a decimal comma is a decimal',()=>{
+ let e=p('coffee HK$50');assert.equal(e.amount,50);assert.equal(e.currency,'HKD');assert.equal(e.description,'coffee');
+ e=p('train NT$100');assert.equal(e.amount,100);assert.equal(e.currency,'TWD');assert.equal(e.description,'train');
+ e=p('coffee 12,50 EUR');assert.equal(e.amount,12.5);assert.equal(e.currency,'EUR');assert.equal(e.description,'coffee');
+ e=p('ramen 1,540');assert.equal(e.amount,1540,'a thousands comma is still a thousands comma');
+});
+test('refund only as a word; a remembered income category is not used for spending',()=>{
+ let e=p('nonrefundable ticket 100 USD');assert.equal(e.amount,100);assert.equal(e.kind,'expense','not a refund');
+ const m=learn([{description:'ACME',category:'收入 / 工资'}]);
+ e=p('ACME lunch 26',{...ctx,memory:m,categories:m.categories});
+ assert.ok(!String(e.category).startsWith('收入'),'lunch at ACME is not pay');
+});
+test('a day without a month is the latest such day: this month, or last month if it has not come yet',()=>{
+ assert.equal(p('30号 咖啡 20',{...ctx,today:'2026-12-11'}).date,'2026-11-30');
+ assert.equal(p('5号 咖啡 20',{...ctx,today:'2026-12-11'}).date,'2026-12-05');
+ assert.equal(p('31日 咖啡 20',{...ctx,today:'2026-12-11'}).date,'2026-10-31','November has no 31st');
+});

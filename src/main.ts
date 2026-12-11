@@ -21,7 +21,7 @@ import { moveKeys } from "./services/migrate";
 import { isZh, tr } from "./i18n";
 import { decodeStatement, readStatement } from "./services/statement";
 import { Origin, fromHistory, learn } from "./services/categorize";
-import { entryKind, guessIncomeCategory, incomeCategories, withDraftIds } from "./services/ledger";
+import { carryEdits, draftRowsToSave, entryKind, flipKey, guessIncomeCategory, incomeCategories, statementRowIds, withDraftIds } from "./services/ledger";
 import { registerBasesViewWhenReady } from "./basesSupport";
 import { LEDGER_VIEW_ID, ledgerViewRegistration } from "./LedgerBasesView";
 import { withCssClass } from "./services/noteClass";
@@ -32,6 +32,9 @@ async function sha256(text: string): Promise<string> {
 }
 
 const OLD_PLUGIN_ID = 'ai-accounting-plugin';
+
+/** What a Flip carries into the second reading: the rows as first shown, as edited, and the AI's suggestions by row. */
+type FlipCarry = { shown: (TransactionData & { removed?: boolean })[]; edited: (TransactionData & { removed?: boolean })[]; suggested: Map<string, string> };
 
 export default class AccountingPlugin extends Plugin {
 	private processingFiles = new Set<string>();
@@ -384,7 +387,8 @@ export default class AccountingPlugin extends Plugin {
 				await this.saveSettings();
 				this.refreshDashboards();
 			}
-			await this.reviewDraft(draft);
+			// A draft the inbox made for this file may say "archive it"; reading the open note never moves or trashes it.
+			await this.reviewDraft(draft, !shouldArchive);
 		} catch (error) {
 			console.error('AI Accounting: could not process the file.', error);
 			new Notice(tr(`Not finished: ${(error as Error).message}. The original file is kept.`, `处理未完成：${(error as Error).message}。原始文件已保留。`), 8000);
@@ -419,7 +423,7 @@ export default class AccountingPlugin extends Plugin {
 	 * Reads a statement on this device, files each row by how the same shop was filed before, asks the AI service only
 	 * about the rows left over, and opens the review. Nothing is written until the review is confirmed.
 	 */
-	async importStatement(name: string, bytes: ArrayBuffer, flip = false) {
+	async importStatement(name: string, bytes: ArrayBuffer, flip = false, carry?: FlipCarry) {
 		const statement = readStatement(decodeStatement(bytes), this.settings.defaultInputCurrency, '', { flip });
 		if (!statement.rows.length && !statement.incomeRows.length) {
 			new Notice(tr(`No transactions found in ${name}. Export the statement as CSV with a date and an amount column.`, `${name} 里没找到交易。请导出带日期和金额两列的 CSV 账单。`), 8000);
@@ -449,8 +453,19 @@ export default class AccountingPlugin extends Plugin {
 			rows.push({ date: row.date, description: row.description, category: known ?? guessIncomeCategory(`${row.description} ${row.hint}`, incomeNames), amount: row.amount, currency: row.currency, paymentMethod: row.paymentMethod });
 		}
 
-		const questions: CategoryQuestion[] = statement.rows.flatMap((row, i) => origins[i] === 'none' ? [{ i, text: row.description, amount: row.amount, currency: row.currency, ...(row.hint ? { hint: row.hint } : {}) }] : []);
 		let aiNote = '';
+		if (carry) {
+			// Read again after Flip: keep what the person changed in the review and the AI's earlier suggestions; ask nothing new.
+			const carried = carryEdits(rows, carry.shown, carry.edited, row => entryKind(row) === 'income');
+			rows.splice(0, rows.length, ...carried.rows);
+			for (const [i, out] of carried.removed) { if (out) leftOut.add(i); else leftOut.delete(i); }
+			rows.forEach((row, i) => {
+				const before = carry.suggested.get(flipKey(row));
+				if (origins[i] === 'none' && !row.category && before) { row.category = before; origins[i] = 'ai'; }
+			});
+			if (origins.some(o => o === 'none')) aiNote = tr('Read the other way round. Rows that are now spending are left for you; nothing was sent to AI again.', '已反转。变成支出的几笔留给你选，没有再发给 AI。');
+		}
+		const questions: CategoryQuestion[] = carry ? [] : statement.rows.flatMap((row, i) => origins[i] === 'none' ? [{ i, text: row.description, amount: row.amount, currency: row.currency, ...(row.hint ? { hint: row.hint } : {}) }] : []);
 		if (questions.length && this.aiService.services(false).length) {
 			const progress = new TaskProgress(tr(`Filing ${questions.length} rows from ${name}`, `给 ${name} 的 ${questions.length} 笔分类`), 'aa');
 			progress.step(tr('Asking for categories…', '请 AI 建议分类…'), 1, 2);
@@ -489,21 +504,28 @@ export default class AccountingPlugin extends Plugin {
 		const userId = this.settings.currentUser || this.settings.users[0]?.id || 'default';
 		const userName = this.settings.users.find(u => u.id === userId)?.name || '';
 		const suggested = new Map(rows.flatMap((row, i) => origins[i] === 'ai' ? [[i, row.category] as [number, string]] : []));
+		// What the review first shows, so a Flip can tell what the person changed.
+		const shown = rows.map((row, i) => ({ ...row, removed: leftOut.has(i) }));
+		const suggestedByKey = new Map([...suggested].map(([i, category]) => [flipKey(rows[i]!), category] as [string, string]));
 		const reviewed = await new ReviewImportModal(this.app, rows, userName, name, { text: summary }, tr('Statement draft', '账单草稿'), {
 			duplicates: await this.findDuplicates(rows),
 			suggested,
 			leftOut,
 			// One signed amount column: if spending and money in came out the wrong way round, read it again flipped.
-			...(statement.signed ? { onFlip: () => { void this.importStatement(name, bytes, !flip); } } : {})
+			...(statement.signed ? { onFlip: (edited: FlipCarry['edited']) => { void this.importStatement(name, bytes, !flip, { shown, edited, suggested: suggestedByKey }); } } : {})
 		}).review();
 		if (!reviewed?.length) return;
+		// A row already in the ledger, also under the sign an earlier version read it with, is not entered again.
+		const known = new Set((await this.dataService.getAllData()).flatMap(s => s.transactions.map(tx => tx.id)).filter(Boolean));
+		const fresh = reviewed.filter(row => !statementRowIds(row).some(id => known.has(id)));
+		if (!fresh.length) { new Notice(tr(`Everything chosen from ${name} is already in the ledger.`, `${name} 里选中的都已在账本里。`)); return; }
 		try {
-			if (!(await this.saveTransactions(reviewed, userId, row => `csv-${statementRowId(row)}`))) return;
+			if (!(await this.saveTransactions(fresh, userId, row => statementRowIds(row)[0]!))) return;
 		} catch (error) {
 			new Notice((error as Error).message, 7000);
 			return;
 		}
-		new Notice(tr(`Entered ${reviewed.length} transaction(s) from ${name}.`, `已从 ${name} 入账 ${reviewed.length} 笔。`));
+		new Notice(tr(`Entered ${fresh.length} transaction(s) from ${name}.`, `已从 ${name} 入账 ${fresh.length} 笔。`));
 		this.refreshDashboards();
 	}
 
@@ -543,7 +565,7 @@ export default class AccountingPlugin extends Plugin {
 	}
 
 	/** Opens a saved draft for review; it stays saved until it is entered or discarded. */
-	async reviewDraft(draft: PendingDraft) {
+	async reviewDraft(draft: PendingDraft, keepOriginal = false) {
 		const userName = this.settings.users.find(u => u.id === draft.userId)?.name || '';
 		const file = draft.sourcePath ? this.app.vault.getFileByPath(draft.sourcePath) : null;
 		let preview: ReviewSource = {};
@@ -560,17 +582,21 @@ export default class AccountingPlugin extends Plugin {
 		}).review();
 		if (!result) return;
 		let months: string[] | null;
+		const stem = draft.hash.slice(0, 32);
+		const toSave = draftRowsToSave(withDraftIds(result, draft.hash), (await this.dataService.getAllData()).flatMap(s => s.transactions), stem);
 		try {
-			months = await this.saveTransactions(result, draft.userId, (_row, index) => `${draft.hash.slice(0, 32)}-${index}`);
+			months = toSave.length ? await this.saveTransactions(toSave, draft.userId, (_row, index) => `${stem}-${index}`) : [];
 		} catch (error) {
 			new Notice(`${(error as Error).message} ${tr('The draft is kept.', '草稿已保留。')}`, 8000);
 			return;
 		}
 		if (!months) return;
 		await this.discardDraft(draft.id);
-		new Notice(tr(`Entered ${result.length} transaction(s)${userName ? ` for ${userName}` : ''}.`, `已入账 ${result.length} 笔${userName ? `（${userName}）` : ''}。`));
+		new Notice(toSave.length
+			? tr(`Entered ${toSave.length} transaction(s)${userName ? ` for ${userName}` : ''}.`, `已入账 ${toSave.length} 笔${userName ? `（${userName}）` : ''}。`)
+			: tr('Everything chosen is already in the ledger.', '选中的都已在账本里。'));
 		if (file && draft.appendArchive) await this.appendContentToArchiveMonthly(months.length > 0 ? months : [this.getCurrentYearMonth()], file, await this.app.vault.read(file));
-		if (file && draft.archive) await this.archiveFile(file);
+		if (file && draft.archive && !keepOriginal) await this.archiveFile(file);
 	}
 
 	openSettings() {
@@ -865,9 +891,3 @@ export default class AccountingPlugin extends Plugin {
 	}
 }
 
-/** A short stable id for an imported row, so the same statement line gets the same id. */
-function statementRowId(row: TransactionData): string {
-	let hash = 2166136261;
-	for (const ch of `${row.date}|${row.description}|${row.amount}|${row.currency}`) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
-	return hash.toString(36);
-}

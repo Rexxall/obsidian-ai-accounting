@@ -1,4 +1,4 @@
-import { tableCells, recordId, renderTransaction, locateTransaction, validateTransaction, newRecordId, encodeCell, spent, earned, entryKind } from "./ledger";
+import { tableCells, recordId, renderTransaction, locateTransaction, validateTransaction, newRecordId, encodeCell, spent, earned, entryKind, splitDescription } from "./ledger";
 import { App, TFile, TFolder, Notice } from 'obsidian';
 import { tr } from '../i18n';
 import { AccountingSettings } from '../settings';
@@ -582,7 +582,7 @@ export class DataService {
         lines[updateIndex] = renderTransaction({
             ...originalTx, id: originalTx.id || newRecordId(),
             amount: newOriginalAmount, baseAmount: newOriginalBase,
-            description: originalTx.description.endsWith(' (AA)') ? originalTx.description : originalTx.description + ' (AA)'
+            description: splitDescription(originalTx.description)
         });
 
         content = lines.join('\n');
@@ -611,7 +611,7 @@ export class DataService {
                 yearMonth,
                 [{
                     date: originalTx.date,
-                    description: originalTx.description + ' (AA)',
+                    description: splitDescription(originalTx.description),
                     category: originalTx.category,
                     amount: newTx.amount,
                     currency: originalTx.currency,

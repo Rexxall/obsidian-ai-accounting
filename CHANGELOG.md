@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Importing again after the update enters nothing twice.** A statement entered with 0.10.1, or a receipt draft partly entered with it, can be imported again: rows already in the ledger are recognised even where 0.10.1 read their sign the other way or numbered them differently, and are not entered a second time. A row from a draft whose number another row took gets its own.
+- **Statements read the way 0.10.1 read them** where 0.10.1 was right: a `Type` column's value it cannot place (such as `Transfer`) is a transfer again and is not sent to AI for a category; closed or cancelled rows and loan interest no longer decide which sign is spending; separate Debit and Credit columns win over a `Transaction Type` column; rows whose type says Debit or Credit show which sign the other rows use; and a `利用者` column alone no longer makes a bank file a card statement.
+- **Flip keeps your edits.** Dates, descriptions, categories and rows you left in or out stay as you set them in the review, and nothing is sent to AI again; rows that become spending and have no category are left for you. Flip reads the file's signs the other way round: negatives become refunds and positives spending, so it is not a plain swap of spending and income.
+- An even split with no description (written `AA`) can no longer be split again.
+- One-line entry: `HK$50` and `NT$100` are Hong Kong and Taiwan dollars, `12,50 EUR` is 12.50, *nonrefundable* is not a refund, lunch at a company you were paid by is not filed as pay, and a day on its own (`30号`) is the latest such day, last month if it has not come yet this month. Entering a foreign currency still asks the exchange-rate service for that day's rate (the date and the two currencies only), as every entry did.
+- *Read the current note* never archives or trashes the note, also when it reuses a draft the inbox made for the same file.
+- The sample notice names the marker the sample rows carry, in either language; with no ledger at all, *Add* is a plain button too.
+- *Check* asks the provider for its model list (or looks for the program on this computer); it does not try the model you picked.
+- **Antigravity (agy) on this computer, safer:** only agy's own cleanup command removes the conversation a request made, so the plans and other files agy keeps are no longer deleted; pressing Cancel while that cleanup runs now cancels; and a run that stops early (an error exit, or no final answer) is reported as a failure instead of being used as a complete answer. Picking a listed model also closes the box of a model typed earlier, so typing there can no longer change it.
+
 ## 0.11.0
 
 - **The totals no longer cover the ledger** in a medium-width pane (about 800 px, as with both sidebars open on a laptop): below 900 px the cards go under the table, and a table wider than its column scrolls inside it instead of running under the cards.

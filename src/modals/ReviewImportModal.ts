@@ -18,7 +18,7 @@ export interface ReviewOptions {
     /** Row indexes that start left out, such as statement income when it is not imported by default. */
     leftOut?: Set<number>;
     /** Offered for a statement with one signed amount column: read it again with spending and money in swapped. */
-    onFlip?: () => void;
+    onFlip?: (rows: (TransactionData & { removed?: boolean })[]) => void;
     /** Offered for saved drafts: throw the draft away. */
     onDiscard?: () => Promise<void>;
     /** Saved drafts keep their edits when the dialog closes without entering. */
@@ -115,7 +115,8 @@ export class ReviewImportModal extends Modal {
             const onFlip = this.options.onFlip;
             if (onFlip) {
                 const flip = summary.createEl('button', { cls: 'aa-link-btn', text: tr('Spending and income swapped? Flip', '收支反了？反转') });
-                flip.onclick = () => { this.close(); onFlip(); };
+                // The rows as edited here go along, so the flipped reading keeps them.
+                flip.onclick = () => { const rows = this.draft.map(row => ({ ...row })); this.close(); onFlip(rows); };
             }
             notes.empty();
             notes.toggle(problems.length > 0);

@@ -30,7 +30,7 @@ export interface Statement {
      * with the amounts), 'card' (a card statement's 利用金額), 'words' (the side refunds and pay are on) or 'negatives'
      * (more negative rows than positive: a guess). Absent when the file says it in its own columns.
      */
-    signFrom?: 'balance' | 'card' | 'words' | 'negatives';
+    signFrom?: 'balance' | 'card' | 'words' | 'negatives' | 'labels';
     /** One signed amount column, so the review can offer to read it the other way round. */
     signed?: boolean;
     /** True when the rows were read with the signs turned round, as asked for. */
@@ -110,8 +110,8 @@ export function mapColumns(header: string[]): Record<Column, number> {
         const names = COLUMNS[key].map(clean);
         map[key] = cells.findIndex(cell => names.includes(cell));
     }
-    // A label column (取引区分) beside separate withdrawal and deposit columns adds nothing: the columns say it.
-    if (map.direction !== -1 && map.amount === -1 && map.debit !== -1) map.direction = -1;
+    // A label column (取引区分, Transaction Type) beside separate withdrawal and deposit columns adds nothing: the columns say it.
+    if (map.direction !== -1 && map.debit !== -1 && (map.amount === -1 || map.credit !== -1)) map.direction = -1;
     // "支出" and "收入" are amount columns in bank files but values of 收/支 in Alipay and WeChat.
     if (map.direction !== -1) { map.debit = -1; map.credit = -1; }
     return map;
@@ -157,7 +157,8 @@ function sourceOf(header: string[], map: Record<Column, number>): Statement['sou
     if (cells.includes('交易分类') || cells.includes('收/付款方式')) return 'alipay';
     if (cells.includes('金额(元)') || cells.includes('当前状态')) return 'wechat';
     if (map.debit !== -1 && map.credit !== -1) return 'bank';
-    if (cells.some(cell => cell.includes('利用'))) return 'card';
+    // A card statement names when and where a charge was made (利用日, 利用店名, 利用金額); 利用者 alone is just the account holder.
+    if (cells.some(cell => /利用(日|店|金額|額)/.test(cell))) return 'card';
     return 'generic';
 }
 
@@ -204,7 +205,8 @@ export function signOf(amounts: (number | null)[], balances: (number | null)[], 
 }
 
 /** Words of money coming in: a refund, pay, interest. */
-const MONEY_IN = /退款|返金|返品|refund|給料|給与|賞与|工资|薪|salary|payroll|paycheck|利息|interest/i;
+// Interest is left out: "LOAN INTEREST" is paid, not received.
+const MONEY_IN = /退款|返金|返品|refund|給料|給与|賞与|工资|薪|salary|payroll|paycheck/i;
 
 const SKIP_STATUS = /关闭|失败|取消|撤销|closed|failed|cancel/i;
 const REFUND = /退款|返金|返品|refund/i;
@@ -226,21 +228,33 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     // A direction cell that says neither way (Card payment, ATM, 振込) leaves the row to its sign, as 0.10.1 read files
     // with such a column. Alipay and WeChat mark moves between your own accounts that way: those stay transfers.
     const wallet = source === 'alipay' || source === 'wechat';
+    // Column names 0.10.1 already read as a direction (收/支, Type): a value that is neither way is a transfer there, as before.
+    const oldDirection = map.direction !== -1 && ['收/支', '收支', '收/支/其他', 'type'].includes(clean(header[map.direction] ?? '').replace(/\s+/g, ''));
     const bySign = (row: string[]) => {
         const dir = cell(row, 'direction');
-        return !IN.test(dir) && !OUT.test(dir) && !wallet && !NEITHER.test(dir);
+        return !IN.test(dir) && !OUT.test(dir) && !wallet && !oldDirection && !NEITHER.test(dir);
     };
+    const live = (row: string[]) => !SKIP_STATUS.test(cell(row, 'status'));
     // One signed amount column: spending written as negative (bank style) or as positive (card style, negatives are
     // refunds). A card export with one refund must not turn every charge into income, nor a bank file with more
-    // deposits than withdrawals turn every deposit into spending. See signOf.
-    const signedRows = map.amount === -1 || map.debit !== -1 ? [] : map.direction === -1 ? body : body.filter(bySign);
-    const signed = signedRows.length > 0;
-    const sign = signed ? signOf(
+    // deposits than withdrawals turn every deposit into spending. See signOf. Closed or cancelled rows are dropped
+    // later, so they do not get a say here.
+    const signedRows = map.amount === -1 || map.debit !== -1 ? [] : (map.direction === -1 ? body : body.filter(bySign)).filter(live);
+    const signed = map.amount !== -1 && map.debit === -1 && (map.direction === -1 || body.some(bySign));
+    // Rows whose type does say which way (Debit, 出金) show how the file writes spending.
+    const labelled = map.direction === -1 ? [] : body.filter(row => live(row) && !bySign(row)).flatMap(row => {
+        const value = parseAmount(cell(row, 'amount'));
+        if (!value) return [];
+        const dir = cell(row, 'direction');
+        return OUT.test(dir) ? [value < 0] : IN.test(dir) ? [value > 0] : [];
+    });
+    const fromLabels = labelled.length && labelled.every(x => x === labelled[0]) ? { spendingIsNegative: labelled[0]!, from: 'labels' as const } : null;
+    const sign = !signed ? null : fromLabels ?? signOf(
         signedRows.map(row => parseAmount(cell(row, 'amount'))),
         signedRows.map(row => parseAmount(cell(row, 'balance'))),
         signedRows.map(row => `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
         source === 'card'
-    ) : null;
+    );
     const flip = signed && !!options.flip;
     const spendingIsNegative = (sign?.spendingIsNegative ?? false) !== flip;
 

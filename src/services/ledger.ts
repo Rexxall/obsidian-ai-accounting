@@ -120,3 +120,82 @@ export function withDraftIds<T extends { id?: string }>(rows: T[], hash: string)
     const stem = hash.slice(0, 32);
     return rows.map((row, index) => (row.id ? row : { ...row, id: `${stem}-${index}` }));
 }
+
+type Row = { id?: string; date: string; description?: string; amount: number; currency: string };
+
+/** A short stable id for an imported statement row, so the same statement line gets the same id. */
+export function statementRowId(row: Row): string {
+    let hash = 2166136261;
+    for (const ch of `${row.date}|${row.description}|${row.amount}|${row.currency}`) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
+    return hash.toString(36);
+}
+
+/**
+ * Ids a statement row may already be in the ledger under: its own, and the one it got when it was read with the
+ * other sign (0.10.1 entered a refund in a file of negative spending as spending). Entering the same file again
+ * after an update then finds the row instead of entering it a second time.
+ */
+export function statementRowIds(row: Row): string[] {
+    return [`csv-${statementRowId(row)}`, `csv-${statementRowId({ ...row, amount: -row.amount })}`];
+}
+
+/** Whether this draft row is already in the ledger from the same draft, by what it says rather than by its number. */
+export function enteredFromDraft(row: Row, existing: Row[], stem: string): boolean {
+    return existing.some(tx => !!tx.id?.startsWith(`${stem}-`) && tx.date === row.date && tx.currency === row.currency
+        && Math.abs(tx.amount - row.amount) < 0.005 && (tx.description ?? '') === (row.description ?? ''));
+}
+
+/**
+ * The rows of a draft to enter now. Rows already entered from this draft are left out (0.10.1 numbered rows by
+ * their order among the chosen ones, this version by their place in the draft, so numbers alone do not tell). A row
+ * whose number another entered row already has gets an id from its content instead, the same on every try.
+ */
+export function draftRowsToSave<T extends Row>(rows: T[], existing: Row[], stem: string): T[] {
+    const taken = new Set(existing.map(tx => tx.id).filter(Boolean));
+    return rows.filter(row => !enteredFromDraft(row, existing, stem))
+        .map(row => (row.id && taken.has(row.id) ? { ...row, id: `${stem}-${statementRowId(row)}` } : row));
+}
+
+/** An entry split evenly between members: "Lunch (AA)", or "AA" when it had no description. */
+export function isSplitEntry(description: string): boolean {
+    return description.includes('(AA)') || description.trim() === 'AA';
+}
+
+/** The description an evenly split entry gets. */
+export function splitDescription(description: string): string {
+    const text = description.trim();
+    if (!text) return 'AA';
+    return isSplitEntry(text) ? text : `${text} (AA)`;
+}
+
+/** What a statement row is called across a Flip: its date, text and size, whichever way its sign is read. */
+export function flipKey(row: { date: string; description?: string; amount: number }): string {
+    return `${row.date}|${row.description ?? ''}|${Math.abs(Number(row.amount)).toFixed(2)}`;
+}
+
+type Edited = { date: string; description: string; category: string; amount: number; currency: string; paymentMethod?: string; removed?: boolean };
+
+/**
+ * Carries what the person changed in the review over to the same rows read the other way round. Changes are taken
+ * against the rows as first shown (by the same key), so untouched fields follow the new reading. The category is
+ * kept only where the row stays spending or stays income.
+ */
+export function carryEdits<T extends Edited>(fresh: T[], shown: Edited[], edited: Edited[], isIncome: (row: Edited) => boolean): { rows: T[]; removed: Map<number, boolean> } {
+    const byKey = new Map<string, { before: Edited; after: Edited }>();
+    shown.forEach((before, i) => { const after = edited[i]; if (after) byKey.set(flipKey(before), { before, after }); });
+    // Only a left-out switch the person turned is carried; otherwise the new reading's default applies.
+    const removed = new Map<number, boolean>();
+    const rows = fresh.map((row, i) => {
+        const hit = byKey.get(flipKey(row));
+        if (!hit) return row;
+        const { before, after } = hit;
+        const next = { ...row };
+        for (const key of ['date', 'description', 'currency', 'paymentMethod'] as const) {
+            if (after[key] !== before[key]) (next as Edited)[key] = after[key] as string;
+        }
+        if (after.category !== before.category && isIncome(before) === isIncome(row)) next.category = after.category;
+        if (!!after.removed !== !!before.removed) removed.set(i, !!after.removed);
+        return next;
+    });
+    return { rows, removed };
+}

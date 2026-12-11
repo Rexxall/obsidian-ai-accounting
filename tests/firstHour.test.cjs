@@ -20,8 +20,11 @@ test('an empty ledger shows one strong button: Add is plain until there are rows
 	assert.match(dashboard, /cls: ledgerEmpty \? '' : 'mod-cta'/);
 });
 
-test('the Chinese sample notice names the marker the rows really carry', () => {
-	assert.doesNotMatch(dashboard, /标着【示例】/);
+test('the sample notice names the marker the rows really carry, in either language', () => {
+	assert.match(dashboard, /const marker = demo\.some\(t => \(t\.description \|\| ''\)\.includes\('【示例】'\)\) \? '【示例】' : '\[Sample\]';/);
+});
+test('with no ledger at all, Add is still a plain button', () => {
+	assert.match(dashboard, /const ledgerEmpty = this\.allStats\.every\(s => s\.transactions\.length === 0\);/);
 });
 
 test('a service page follows a new provider or name in its title', () => {
@@ -31,4 +34,11 @@ test('a service page follows a new provider or name in its title', () => {
 
 test('a receipt read by agy on this computer is not left in its conversation history', () => {
 	assert.match(readFileSync('src/services/AIService.ts', 'utf8'), /cleanupConversation: true/);
+});
+
+test('reading the open note never archives or trashes it, even through a draft the inbox made', () => {
+	const main = readFileSync('src/main.ts', 'utf8');
+	assert.match(main, /await this\.reviewDraft\(draft, !shouldArchive\);/);
+	assert.match(main, /if \(file && draft\.archive && !keepOriginal\) await this\.archiveFile\(file\);/);
+	assert.match(main, /await this\.processMagicFile\(file, false, true\);/);
 });

@@ -8,7 +8,7 @@ import { RenameCategoryModal } from './modals/RenameCategoryModal';
 import { EditTransactionModal } from './modals/EditTransactionModal';
 import { budgetUsage, parseBudgets } from './services/planning';
 import { openDatePicker, openPopover } from './popover';
-import { spent, earned, entryKind, incomeCategory, incomeCategories } from './services/ledger';
+import { spent, earned, entryKind, incomeCategory, incomeCategories, isSplitEntry, splitDescription } from './services/ledger';
 
 /** Expenses and refunds; income and transfers are listed but not spending. */
 const isSpending = (tx: TransactionRecord) => { const kind = entryKind(tx); return kind === 'expense' || kind === 'refund'; };
@@ -362,7 +362,7 @@ export class DashboardView extends ItemView {
             settings?.openTabById(this.plugin.manifest.id);
         };
         // An empty ledger has one strong next step, Load samples; Add stays a plain button until there are rows.
-        const ledgerEmpty = this.allStats.length > 0 && this.allStats.every(s => s.transactions.length === 0);
+        const ledgerEmpty = this.allStats.every(s => s.transactions.length === 0);
         const quickAddBtn = actions.createEl('button', { text: tr('Add', '记一笔'), cls: ledgerEmpty ? '' : 'mod-cta', attr: { 'aria-label': tr('Quick entry', '快速录入') } });
         quickAddBtn.onclick = () => {
             const qf = container.querySelector('.quick-form-wrapper');
@@ -436,7 +436,9 @@ export class DashboardView extends ItemView {
         const demo = this.allStats.flatMap(s => s.transactions).filter(t => t.id?.startsWith(DEMO_PREFIX));
         if (demo.length > 0) {
             const box = container.createDiv({ cls: 'ap-notice is-accent aa-demo-banner' });
-            box.createSpan({ cls: 'ap-grow', text: tr(`You are looking at ${demo.length} sample rows. They are marked [Sample] in the ledger.`, `正在看 ${demo.length} 笔示例账目，账本里标着 [Sample]。`) });
+            // The rows carry the marker of the language they were loaded in; name the one that is there.
+            const marker = demo.some(t => (t.description || '').includes('【示例】')) ? '【示例】' : '[Sample]';
+            box.createSpan({ cls: 'ap-grow', text: tr(`You are looking at ${demo.length} sample rows. They are marked ${marker} in the ledger.`, `正在看 ${demo.length} 笔示例账目，账本里标着${marker}。`) });
             const remove = box.createEl('button', { text: tr('Remove samples', '删除示例') });
             remove.onclick = async () => {
                 remove.disabled = true;
@@ -666,7 +668,7 @@ export class DashboardView extends ItemView {
                         yearMonth,
                         [{
                             date,
-                            description: descInput.value ? `${descInput.value} (AA)` : 'AA',
+                            description: splitDescription(descInput.value),
                             category: catInput.value || '其他',
                             amount: splitAmount,
                             currency,
@@ -1397,7 +1399,7 @@ export class DashboardView extends ItemView {
 
                         for (const tx of filteredTransactions) {
                             if (!selectedSet.has(JSON.stringify(tx))) continue;
-                            if (tx.description.includes('(AA)')) continue;
+                            if (isSplitEntry(tx.description)) continue;
 
                             const splitAmount = tx.amount / participants.length;
                             const ownerId = tx.userId || 'default';
@@ -1435,7 +1437,7 @@ export class DashboardView extends ItemView {
                     selectedSet.clear();
                     if (isChecked) {
                         filteredTransactions.forEach(tx => {
-                            if (!tx.description.includes('(AA)')) selectedSet.add(JSON.stringify(tx));
+                            if (!isSplitEntry(tx.description)) selectedSet.add(JSON.stringify(tx));
                         });
                     }
                     detailTbody.querySelectorAll('.batch-check').forEach((c: HTMLInputElement) => {
@@ -1496,7 +1498,7 @@ export class DashboardView extends ItemView {
                     // Row Checkbox
                     const checkTd = row.createEl('td', { cls: 'checkbox-col hide-mobile', attr: { 'data-hide': 'mobile' } });
                     const chk = checkTd.createEl('input', { type: 'checkbox', cls: 'batch-check' });
-                    if (tx.description.includes('(AA)')) {
+                    if (isSplitEntry(tx.description)) {
                         chk.disabled = true;
                     }
                     chk.onchange = () => {
@@ -1564,7 +1566,7 @@ export class DashboardView extends ItemView {
                     // AA Button
                     const aaBtn = actionsCell.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Split', '分账') } });
                     setIcon(aaBtn, 'users');
-                    if (tx.description.includes('(AA)')) {
+                    if (isSplitEntry(tx.description)) {
                         aaBtn.disabled = true;
                     }
 

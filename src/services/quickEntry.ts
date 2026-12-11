@@ -81,7 +81,8 @@ const CATEGORY_WORDS: [RegExp, string][] = [
     [/日用|纸巾|洗发|ティッシュ|洗剤|toiletr/i, '购物消费 / 日用品']
 ];
 
-const REFUND = /退款|退货|返金|返品|refund/i;
+// "refund" as a word: "nonrefundable" is not one.
+const REFUND = /退款|退货|返金|返品|\brefund(?:ed|s)?\b/i;
 const FILLER = /^(?:花了|花|用了|付了|买了|买|spent|paid|for|on|at|で|に|を|の)$/i;
 
 function pad(n: number): string { return String(n).padStart(2, '0'); }
@@ -105,6 +106,18 @@ function withYear(today: string, m: number, d: number): string | null {
     return day;
 }
 
+/** A day of the month on its own is the latest such day: this month, or the last month that has it. */
+function latestDay(today: string, d: number): string | null {
+    let y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+    for (let back = 0; back < 12; back++) {
+        const day = validDay(y, m, d);
+        if (day && day <= today) return day;
+        m -= 1;
+        if (m === 0) { m = 12; y -= 1; }
+    }
+    return null;
+}
+
 function readDate(token: string, today: string): string | null {
     const t = token.toLowerCase();
     if (/^(?:今天|今日|きょう|today)$/.test(t)) return today;
@@ -116,7 +129,7 @@ function readDate(token: string, today: string): string | null {
     m = /^(\d{1,2})[/月](\d{1,2})[日号號]?$/.exec(t);
     if (m) return withYear(today, Number(m[1]), Number(m[2]));
     m = /^(\d{1,2})[日号號]$/.exec(t);
-    if (m) return withYear(today, Number(today.slice(5, 7)), Number(m[1]));
+    if (m) return latestDay(today, Number(m[1]));
     return null;
 }
 
@@ -167,7 +180,11 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
     // Split on spaces, and also where an amount touches words ("午饭680円", "PayPay680").
     const tokens = line.normalize('NFKC')
         // A letter right before a number starts a new word, except 月 in "12月5日" (and dates' own - / .).
-        .replace(/(\p{L})((?:US\$|HK\$|NT\$|[$€£₩¥￥])?\d)/gu, (whole, letter: string, num: string) => (letter === '月' ? whole : `${letter} ${num}`))
+        // "12,50" with one or two digits after the comma is a decimal comma ("12,50 EUR").
+        .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2')
+        .replace(/(\p{L})((?:US\$|HK\$|NT\$|[$€£₩¥￥])?\d)/gu, (whole, letter: string, num: string, at: number, all: string) =>
+            // 月 in "12月5日" stays; so do the letters of US$, HK$ and NT$.
+            letter === '月' || (num.startsWith('$') && /(?:US|HK|NT)$/.test(all.slice(Math.max(0, at - 1), at + 1))) ? whole : `${letter} ${num}`)
         // A comma inside "1,540" is a thousands separator, anywhere else it separates words.
         .split(/[\s，、。]+|,(?!\d{3}(?!\d))/).filter(Boolean);
     const yen = ctx.currency === 'CNY' ? 'CNY' : 'JPY';
@@ -214,7 +231,9 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
     let category = '';
     let categoryFrom: QuickEntry['categoryFrom'] = 'none';
     const cleaned = description.replace(REFUND, '').trim();
-    const remembered = cleaned ? fromHistory(cleaned, ctx.memory) : null;
+    // One line is spending; a shop once filed as income (pay from that company) does not make lunch there pay.
+    const recalled = cleaned ? fromHistory(cleaned, ctx.memory) : null;
+    const remembered = recalled && !/^收入(\s*\/|$)/.test(recalled) ? recalled : null;
     if (remembered) { category = remembered; categoryFrom = 'history'; }
     else {
         const known = fromKnownCategories(cleaned, ctx.categories);
