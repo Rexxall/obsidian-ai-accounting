@@ -172,6 +172,8 @@ The plugin makes no other network requests.
 
 Build commands, generated styles, CI, releases and issue reporting: [CONTRIBUTING.md](CONTRIBUTING.md).
 
+<b>0.11.1</b>: Statements with signed amounts are read by their sign again, as in 0.10.1; the ledger's add row is in the page's currency again; fixes for drafts, splits, shared folders and one-line amounts. Full list in [CHANGELOG.md](CHANGELOG.md).
+
 <b>0.11.0</b>: One-line entry, a month-in-review card on the Charts tab, card statements with refunds read the right way round, and an AI model menu that saves only what you pick. Full list in [CHANGELOG.md](CHANGELOG.md).
 
 <b>0.10.1</b>: *Report a problem* and *Suggest a feature* in settings open a prefilled issue form; modals keep readable text in dark themes.

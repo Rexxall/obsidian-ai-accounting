@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.1
 
 - **A statement whose amounts carry a sign is read by the sign, as in 0.10.1:** a type such as `ATM Deposit`, `ATM入金` or `一括支払` no longer turns rows around or drops a refund's minus; only a type that is just a direction (Debit, Credit, 出金, 入金) says which sign the file uses. One 薪 in a shop's name (薪火烤肉) no longer reads a whole file as refunds.
 - A correction shown on a row (*Corrects +30 entered the other way round*) is applied to that row's entry, also when the purchase beside it was left out; a row whose amount you changed in the review is entered as new.
