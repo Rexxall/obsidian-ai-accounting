@@ -97,3 +97,12 @@ test('AMAZON_REFUND is a refund; "12,50 ice" is not a decimal comma but "coffee1
  const lunch=p('ACME lunch 26',{...ctx,categories:['Income / ACME','餐饮美食']});
  assert.ok(!/^Income/i.test(String(lunch.category)));
 });
+
+test('a decimal comma is read only in a number of its own: 12月5,20 EUR, PS5,20 EUR and 买2,50 元 keep their amount',()=>{
+ const c={...ctx,today:'2026-12-11'};
+ const a=p('12月5,20 EUR',c); assert.equal(a.date,'2026-12-05'); assert.equal(a.amount,20);
+ assert.equal(p('PS5,20 EUR',c).amount,20);
+ assert.equal(p('买2,50 元',c).amount,50);
+ assert.equal(p('coffee 12,50 EUR',c).amount,12.5);
+ assert.notEqual(p('coffee 12,50 ICE',c).amount,12.5,'ICE is not a currency');
+});

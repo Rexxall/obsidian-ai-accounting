@@ -182,8 +182,11 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
     // Split on spaces, and also where an amount touches words ("午饭680円", "PayPay680").
     const tokens = line.normalize('NFKC')
         // A letter right before a number starts a new word, except 月 in "12月5日" (and dates' own - / .).
-        // "12,50 EUR": a decimal comma only right before a currency, so "12/5,20 EUR" stays a date and an amount.
-        .replace(/(^|[^\d.,/-])(\d+),(\d{1,2})(?=\s*(?:[A-Z]{3}\b|(?:eur|usd|gbp|jpy|cny|rmb|hkd|twd|krw|chf|aud|cad|sgd|thb)\b|[€£$¥￥円元]))/g, '$1$2.$3')
+        // "12,50 EUR": a decimal comma only in a number of its own right before a currency, so "12/5,20 EUR", "12月5,20 EUR"
+        // and "PS5,20 EUR" keep their date or name and the amount 20.
+        // A lower-case word may touch it ("coffee12,50 EUR"); a model name or a CJK word ("PS5", "买2") keeps its number.
+        .replace(/(^|[^\d.,/-])(\d+),(\d{1,2})(?=\s*(?:(?:eur|usd|gbp|jpy|cny|rmb|hkd|twd|krw|chf|aud|cad|sgd|thb)\b|[€£$¥￥円元]))/gi,
+            (whole, before: string, int: string, dec: string, at: number, all: string) => before === '' || /\s/.test(before) || (/[a-z]/.test(before) && !/[A-Z]/.test(all.charAt(at - 1))) ? `${before}${int}.${dec}` : whole)
         .replace(/(\p{L})((?:US\$|HK\$|NT\$|[$€£₩¥￥])?\d)/gu, (whole, letter: string, num: string, at: number, all: string) =>
             // 月 in "12月5日" stays; so do the letters of US$, HK$ and NT$.
             letter === '月' || (num.startsWith('$') && /(?:US|HK|NT)$/.test(all.slice(Math.max(0, at - 1), at + 1))) ? whole : `${letter} ${num}`)

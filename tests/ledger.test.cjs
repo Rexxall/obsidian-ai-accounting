@@ -113,11 +113,11 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
  test('Flip keeps what was edited in the review, and the category only where the row keeps its kind',()=>{
   const shown=[{date:'2026-12-01',description:'SHOP',category:'购物消费',amount:30,currency:'USD',paymentMethod:''},{date:'2026-12-02',description:'DEPOSIT',category:'收入 / 其他收入',amount:50,currency:'USD',paymentMethod:'',removed:true}];
   const edited=[{...shown[0],date:'2026-12-03',category:'餐饮美食'},{...shown[1],description:'Pay from Kaze',removed:false}];
-  const keys=L.rowKeys(shown);
+  const keys=L.rowKeys(shown,i=>i>=1,false);
   const changes=L.noteChanges(new Map(),keys,shown,edited,i=>i>=1);
   // Flipped: SHOP becomes a refund (still spending, negative); DEPOSIT becomes spending. Order as the new reading lists them.
   const fresh=[{date:'2026-12-02',description:'DEPOSIT',category:'',amount:50,currency:'USD',paymentMethod:''},{date:'2026-12-01',description:'SHOP',category:'',amount:-30,currency:'USD',paymentMethod:''}];
-  const out=L.applyChanges(fresh,L.rowKeys(fresh),changes,()=>false);
+  const out=L.applyChanges(fresh,L.rowKeys(fresh,()=>false,true),changes,()=>false);
   assert.equal(out.rows[1].date,'2026-12-03');
   assert.equal(out.rows[1].category,'餐饮美食');
   assert.equal(out.rows[1].amount,-30,'the new reading decides the sign');
@@ -165,19 +165,19 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
  test('Flip keys include the currency, and a corrected amount keeps its size under the new sign',()=>{
   assert.notEqual(L.flipKey({date:'d',description:'x',amount:5,currency:'USD'}),L.flipKey({date:'d',description:'x',amount:5,currency:'EUR'}));
   const shown=[{date:'d',description:'x',category:'',amount:25,currency:'USD'}];
-  const changes=L.noteChanges(new Map(),L.rowKeys(shown),shown,[{...shown[0],amount:99}],()=>false);
+  const changes=L.noteChanges(new Map(),L.rowKeys(shown,()=>false,false),shown,[{...shown[0],amount:99}],()=>false);
   const fresh=[{date:'d',description:'x',category:'',amount:-25,currency:'USD'}];
-  assert.equal(L.applyChanges(fresh,L.rowKeys(fresh),changes,()=>false).rows[0].amount,-99);
+  assert.equal(L.applyChanges(fresh,L.rowKeys(fresh,()=>false,true),changes,()=>false).rows[0].amount,-99);
  });
  // Re-review round 2: DEP +500 then SHOP -25, only the spending ticked; flipping twice must give back the first reading.
  test('two Flips in a row put every choice back on its own row, whatever the order of the readings',()=>{
   const r1=[{date:'d',description:'SHOP',category:'购物消费',amount:25,currency:'USD'},{date:'d',description:'DEP',category:'收入 / 其他收入',amount:500,currency:'USD'}];
   const shown1=r1.map((r,i)=>({...r,removed:i===1}));
-  const k1=L.rowKeys(r1);
+  const k1=L.rowKeys(r1,i=>i>=1,false);
   const c1=L.noteChanges(new Map(),k1,shown1,shown1.map(r=>({...r})),i=>i>=1);
   // Second reading lists DEP first as spending and SHOP as money in.
   const r2=[{date:'d',description:'DEP',category:'',amount:500,currency:'USD'},{date:'d',description:'SHOP',category:'',amount:-25,currency:'USD'}];
-  const k2=L.rowKeys(r2);
+  const k2=L.rowKeys(r2,i=>i>=1,true);
   const a2=L.applyChanges(r2,k2,c1,i=>i>=1);
   const shown2=a2.rows.map((r,i)=>({...r,removed:i===0}));
   const c2=L.noteChanges(c1,k2,shown2,shown2.map(r=>({...r})),i=>i>=1);
@@ -233,5 +233,64 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
   assert.match(main,/if \(file && unchanged && draft\.archive && !keepOriginal\)/);
   const settings=require('node:fs').readFileSync('src/settings.ts','utf8');
   assert.match(settings,/s\.users\.some\(user => user\.folder === folder\)/);
+ });
+}
+
+// 2026-12-11 Gemini re-review round 2
+{
+ const L=load('src/services/ledger.ts');
+ const tx=(o)=>({id:'csv-a',date:'2026-12-01',description:'UNIQLO',amount:5000,currency:'JPY',category:'购物消费',...o});
+ test('a same-day purchase is not taken for a refund entered the wrong way round',()=>{
+  const ledger=[tx()];
+  // The updated statement lists the purchase and the return: the purchase takes its entry, the return is new.
+  assert.equal(L.matchTwins([{date:'2026-12-01',description:'UNIQLO',amount:5000,currency:'JPY'},{date:'2026-12-01',description:'UNIQLO',amount:-5000,currency:'JPY'}],ledger).size,0);
+ });
+ test('a refund already entered the right way leaves the old +30 alone (100 and -30 stay 70)',()=>{
+  const ledger=[tx({id:'csv-s',description:'SHOP',amount:100}),tx({id:'csv-r',description:'REFUND SHOP',amount:30}),tx({id:'csv-r2',description:'REFUND SHOP',amount:-30})];
+  assert.equal(L.matchTwins([{date:'2026-12-01',description:'SHOP',amount:100,currency:'JPY'},{date:'2026-12-01',description:'REFUND SHOP',amount:-30,currency:'JPY'}],ledger).size,0);
+ });
+ test('both lines of a statement with a charge and its return, read again, are repeats',()=>{
+  const ledger=[tx(),tx({id:'csv-b',amount:-5000})];
+  assert.equal(L.matchTwins([{date:'2026-12-01',description:'UNIQLO',amount:5000,currency:'JPY'},{date:'2026-12-01',description:'UNIQLO',amount:-5000,currency:'JPY'}],ledger).size,0);
+ });
+ test('income is never rewritten as a refund, and one entry is corrected by one row at most',()=>{
+  assert.equal(L.matchTwins([{date:'2026-12-01',description:'ACME',amount:-500,currency:'USD'}],[tx({description:'ACME',amount:500,currency:'USD',category:'收入 / 其他收入'})]).size,0);
+  const twins=L.matchTwins([{date:'2026-12-01',description:'REFUND SHOP',amount:-30,currency:'JPY'},{date:'2026-12-01',description:'REFUND SHOP',amount:-30,currency:'JPY'}],[tx({description:'REFUND SHOP',amount:30})]);
+  assert.equal(twins.size,1);
+  assert.ok(twins.has(0));
+ });
+ test('the correction runs after the new rows are saved, only for rows shown as corrections, and keeps the payment method',()=>{
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.ok(main.indexOf('await this.saveTransactions(fresh, userId')<main.indexOf('await this.dataService.updateTransaction(twin,'));
+  assert.match(main,/filter\(\(\[, twin\]\) => shownTwins\.has\(twin\)\)/);
+  assert.match(main,/paymentMethod: row\.paymentMethod \|\| twin\.paymentMethod/);
+ });
+ test('a charge and a same-size return on one day keep their own edits across a Flip',()=>{
+  const isIncome=i=>i>=1;
+  // First reading: spending -100 is a refund row… here: row 0 spending 100, row 1 income 100 (same key).
+  const r1=[{date:'d',description:'ACME',category:'',amount:100,currency:'USD'},{date:'d',description:'ACME',category:'',amount:100,currency:'USD'}];
+  const k1=L.rowKeys(r1,isIncome,false);
+  assert.notEqual(k1[0],k1[1]);
+  const shown=r1.map(r=>({...r}));
+  const edited=[{...shown[0],description:'EditedSpending'},{...shown[1]}];
+  const changes=L.noteChanges(new Map(),k1,shown,edited,isIncome);
+  // Flipped: the old income comes first as spending, the old spending second as income.
+  const r2=[{date:'d',description:'ACME',category:'',amount:100,currency:'USD'},{date:'d',description:'ACME',category:'',amount:100,currency:'USD'}];
+  const out=L.applyChanges(r2,L.rowKeys(r2,isIncome,true),changes,isIncome);
+  assert.equal(out.rows[1].description,'EditedSpending','the edit follows its row, not the position');
+  assert.equal(out.rows[0].description,'ACME');
+ });
+ test('a category is carried over a Flip only where it fits: income on income, the rest on the rest',()=>{
+  const shown=[{date:'d',description:'SHOP',category:'',amount:-25,currency:'USD'}];
+  const changes=L.noteChanges(new Map(),L.rowKeys(shown,()=>false,false),shown,[{...shown[0],category:'收入 / 其他收入'}],()=>false);
+  const fresh=[{date:'d',description:'SHOP',category:'',amount:25,currency:'USD'}];
+  assert.equal(L.applyChanges(fresh,L.rowKeys(fresh,()=>false,true),changes,()=>false).rows[0].category,'','no income category on spending');
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.match(main,/const cleared = carry\.changes\.get\(keys\[i\] \?\? ''\)\?\.category === '';/);
+ });
+ test('two members dropping the same receipt get separate drafts',()=>{
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.match(main,/for \(let n = 2; this\.settings\.drafts\.some\(d => d\.id === id\); n\+\+\) id = `\$\{hash\.slice\(0, 16\)\}-\$\{n\}`;/);
+  assert.notEqual(L.withDraftIds([{date:'d'}],'h'.repeat(64),'-2')[0].id,L.withDraftIds([{date:'d'}],'h'.repeat(64))[0].id);
  });
 }

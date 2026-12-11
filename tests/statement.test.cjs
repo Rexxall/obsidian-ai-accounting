@@ -305,3 +305,9 @@ test('a refund written AMAZON_REFUND is a refund',()=>{
  const s=readStatement('Date,Description,Amount\n2026-12-01,SHOP,-100\n2026-12-02,AMAZON_REFUND,30\n','USD');
  assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['SHOP',100],['AMAZON_REFUND',-30]]);
 });
+
+test('a transfer written negative still says the file writes money out as negative',()=>{
+ const st=plain(readStatement('Date,Type,Description,Amount\n2026-12-01,Transfer,Own,-500\n2026-12-02,Credit,Salary,500\n2026-12-03,Deposit,Bonus,200\n','JPY'));
+ assert.ok(st.incomeRows.some(r=>r.description==='Bonus'),'Bonus is money in');
+ assert.ok(!st.rows.some(r=>r.description==='Bonus'));
+});

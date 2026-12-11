@@ -258,7 +258,8 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     // later, so they do not get a say here.
     const signedRows = map.amount === -1 || map.debit !== -1 ? [] : (map.direction === -1 ? body : body.filter(bySign)).filter(live);
     const signed = map.amount !== -1 && map.debit === -1 && (map.direction === -1 || body.some(bySign));
-    const anyNegative = signedRows.some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
+    // Transfers count here too: a file that writes a transfer out as negative writes money out as negative.
+    const anyNegative = body.filter(live).some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
     // Rows whose type does say which way (Debit, 出金) show how the file writes spending.
     const labelled = map.direction === -1 ? [] : body.filter(row => live(row) && !bySign(row)).flatMap(row => {
         const value = parseAmount(cell(row, 'amount'));

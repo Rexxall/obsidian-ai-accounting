@@ -116,8 +116,8 @@ export function guessIncomeCategory(text: string, names: string[] = DEFAULT_INCO
  * Draft rows with an ID from their place in the draft, so entering some rows now and the rest later never gives two
  * rows the same ID (which would make the second one look already entered). Rows that already have an ID keep it.
  */
-export function withDraftIds<T extends { id?: string }>(rows: T[], hash: string): T[] {
-    const stem = hash.slice(0, 32);
+export function withDraftIds<T extends { id?: string }>(rows: T[], hash: string, suffix = ''): T[] {
+    const stem = hash.slice(0, 32) + suffix;
     return rows.map((row, index) => (row.id ? row : { ...row, id: `${stem}-${index}` }));
 }
 
@@ -167,12 +167,35 @@ export function sameEntry(row: Row, tx: Row): boolean {
 
 /**
  * An entry an earlier reading of a statement saved with the other sign (0.11.0 read some refunds as spending):
- * same day, text, currency and size. Entering the row corrects that entry instead of adding a second one.
+ * a statement entry of the same day, text, currency and size, saved as spending where the row is a refund.
  */
-export function flippedTwin(row: Row, tx: Row): boolean {
+export function flippedTwin(row: Row, tx: Row & { category?: string }): boolean {
     const a = Number(row.amount);
-    return !!tx.id?.startsWith('csv-') && Number.isFinite(a) && a !== 0 && tx.date === row.date && (tx.description ?? '') === (row.description ?? '')
-        && tx.currency === row.currency && Math.abs(tx.amount + a) < 0.005;
+    return !!tx.id?.startsWith('csv-') && Number.isFinite(a) && a < 0 && tx.amount > 0 && entryKind({ amount: tx.amount, category: tx.category ?? '' }) === 'expense'
+        && tx.date === row.date && (tx.description ?? '') === (row.description ?? '') && tx.currency === row.currency && Math.abs(tx.amount + a) < 0.005;
+}
+
+/**
+ * The entries the rows correct, by row index. A row that is already in the ledger as it is (the purchase before a
+ * same-day return, or a refund that was entered right) takes that entry first, so it is never corrected; each entry
+ * is corrected by one row at most.
+ */
+export function matchTwins<T extends Row & { category?: string }>(rows: Row[], ledger: T[]): Map<number, T> {
+    const same = (row: Row, tx: Row) => tx.date === row.date && (tx.description ?? '') === (row.description ?? '') && tx.currency === row.currency
+        && Math.abs(Number(tx.amount) - Number(row.amount)) < 0.005;
+    const taken = new Set<T>();
+    rows.forEach(row => {
+        const tx = ledger.find(t => !taken.has(t) && same(row, t));
+        if (tx) taken.add(tx);
+    });
+    // A refund already in the ledger the right way leaves nothing to correct.
+    const twins = new Map<number, T>();
+    rows.forEach((row, i) => {
+        if (ledger.some(t => same(row, t))) return;
+        const tx = ledger.find(t => !taken.has(t) && flippedTwin(row, t));
+        if (tx) { taken.add(tx); twins.set(i, tx); }
+    });
+    return twins;
 }
 
 /** Statement ids for rows about to be saved: a repeated identical line (two bus fares) gets -2, -3… so each is kept. */
@@ -212,10 +235,13 @@ export type RowChange = { date?: string; description?: string; currency?: string
  * A name for each row of a reading that stays the same whichever way the statement is read: its date, text, size
  * and currency, plus a count for identical lines. The rows' order may change between readings; these names do not.
  */
-export function rowKeys(rows: { date: string; description?: string; amount: number; currency?: string }[]): string[] {
+export function rowKeys(rows: { date: string; description?: string; amount: number; currency?: string }[], isIncome: (index: number) => boolean = () => false, flipped = false): string[] {
     const seen = new Map<string, number>();
-    return rows.map(row => {
-        const key = flipKey(row);
+    return rows.map((row, i) => {
+        // Money out or in, as the statement reads the first way round: a Flip turns both, so this stays the same and
+        // keeps a charge and a same-size return on one day apart.
+        const way = (isIncome(i) ? -1 : Math.sign(Number(row.amount)) || 1) * (flipped ? -1 : 1);
+        const key = `${flipKey(row)}|${way > 0 ? 'out' : 'in'}`;
         const n = seen.get(key) ?? 0;
         seen.set(key, n + 1);
         return `${key}#${n}`;
@@ -255,7 +281,8 @@ export function applyChanges<T extends Edited>(fresh: T[], keys: string[], chang
         for (const field of ['date', 'description', 'currency', 'paymentMethod'] as const) {
             if (change[field] !== undefined) (next as Edited)[field] = change[field];
         }
-        if (change.category !== undefined && change.categoryIncome === isIncome(i)) next.category = change.category;
+        // A chosen category stays when it still fits the row: an income category on income, any other on the rest.
+        if (change.category !== undefined && (change.category === '' || (entryKind({ category: change.category }) === 'income') === isIncome(i))) next.category = change.category;
         if (change.size !== undefined) next.amount = Math.sign(Number(row.amount) || 1) * change.size;
         if (change.removed !== undefined) removed.set(i, change.removed);
         return next;

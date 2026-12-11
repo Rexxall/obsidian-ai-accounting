@@ -21,7 +21,7 @@ import { moveKeys } from "./services/migrate";
 import { isZh, tr } from "./i18n";
 import { decodeStatement, readStatement } from "./services/statement";
 import { Origin, fromHistory, learn } from "./services/categorize";
-import { applyChanges, draftRowsToSave, entryKind, flippedTwin, guessIncomeCategory, incomeCategories, maybeEntered, noteChanges, rowKeys, sameEntry, statementIds, withDraftIds, type RowChange } from "./services/ledger";
+import { applyChanges, draftRowsToSave, entryKind, guessIncomeCategory, matchTwins, incomeCategories, maybeEntered, noteChanges, rowKeys, sameEntry, statementIds, withDraftIds, type RowChange } from "./services/ledger";
 import { registerBasesViewWhenReady } from "./basesSupport";
 import { LEDGER_VIEW_ID, ledgerViewRegistration } from "./LedgerBasesView";
 import { withCssClass } from "./services/noteClass";
@@ -383,8 +383,11 @@ export default class AccountingPlugin extends Plugin {
 					new Notice(tr(`No transactions found in ${file.name}. The file was left as it is.`, `${file.name} 里没有找到交易，文件保持原样。`));
 					return;
 				}
+				// Two members' drafts of the same receipt get their own ids, so entering or discarding one leaves the other.
+				let id = hash.slice(0, 16);
+				for (let n = 2; this.settings.drafts.some(d => d.id === id); n++) id = `${hash.slice(0, 16)}-${n}`;
 				draft = {
-					id: hash.slice(0, 16), source: file.name, sourcePath: file.path, hash, userId, kind: isImage ? 'image' : 'text',
+					id, source: file.name, sourcePath: file.path, hash, userId, kind: isImage ? 'image' : 'text',
 					archive: shouldArchive, appendArchive: appendToArchiveMonthly && !isImage, createdAt: new Date().toISOString(), rows
 				};
 				this.settings.drafts.push(draft);
@@ -469,9 +472,9 @@ export default class AccountingPlugin extends Plugin {
 
 		let aiNote = '';
 		// Each row's name across Flips, from the rows as read (before anything the person changed is put back).
-		const keys = rowKeys(rows);
 		const spending = statement.rows.length;
 		const isIncomeRow = (i: number) => i >= spending;
+		const keys = rowKeys(rows, isIncomeRow, flip);
 		let carried: Map<number, boolean> = new Map();
 		if (carry) {
 			// Read again after Flip: keep what the person changed in the review and the AI's earlier suggestions; ask nothing new.
@@ -480,7 +483,9 @@ export default class AccountingPlugin extends Plugin {
 			carried = applied.removed;
 			rows.forEach((row, i) => {
 				const before = carry.suggested.get(keys[i] ?? '');
-				if (origins[i] === 'none' && !row.category && before) { row.category = before; origins[i] = 'ai'; }
+				// A suggestion the person cleared stays cleared.
+				const cleared = carry.changes.get(keys[i] ?? '')?.category === '';
+				if (origins[i] === 'none' && !row.category && before && !cleared) { row.category = before; origins[i] = 'ai'; }
 			});
 			if (origins.some(o => o === 'none')) aiNote = tr('Read the other way round. Rows that are now spending are left for you; nothing was sent to AI again.', '已反转。变成支出的几笔留给你选，没有再发给 AI。');
 		}
@@ -526,8 +531,7 @@ export default class AccountingPlugin extends Plugin {
 		const suggestedByKey = new Map([...(carry?.suggested ?? []), ...[...suggested].map(([i, category]) => [keys[i] ?? '', category] as [string, string])]);
 		// An entry an earlier version saved with the other sign is corrected by this row, not repeated beside it.
 		const userLedger = (await this.dataService.getAllData()).filter(s => (s.userId ?? 'default') === userId).flatMap(s => s.transactions);
-		const twins = new Map<number, TransactionRecord>();
-		rows.forEach((row, i) => { const twin = userLedger.find(tx => flippedTwin(row, tx)); if (twin) twins.set(i, twin); });
+		const twins = matchTwins(rows, userLedger);
 		// Rows that may already be in this member's ledger start left out; the review says why.
 		const duplicates = await this.findDuplicates(rows, userId);
 		for (const i of twins.keys()) duplicates.delete(i);
@@ -547,23 +551,29 @@ export default class AccountingPlugin extends Plugin {
 			} } : {})
 		}).review();
 		if (!reviewed?.length) return;
-		// Corrections first: each twin is rewritten in place with the sign and choices made here.
-		const fixes = reviewed.flatMap(row => {
-			const twin = userLedger.find(tx => flippedTwin(row, tx));
-			return twin ? [{ twin, row }] : [];
-		});
+		// Only entries the review showed as corrected are rewritten, each once; any other row is entered as new.
+		const shownTwins = new Set(twins.values());
+		const fixes = [...matchTwins(reviewed, userLedger)].filter(([, twin]) => shownTwins.has(twin)).map(([i, twin]) => ({ twin, row: reviewed[i]! }));
 		const fresh = reviewed.filter(row => !fixes.some(fix => fix.row === row));
+		// New rows first: a missing exchange rate can still cancel everything before an entry is rewritten.
 		try {
-			for (const { twin, row } of fixes) {
-				await this.dataService.updateTransaction(twin, { ...twin, amount: Number(row.amount), baseAmount: twin.amount ? twin.baseAmount * (Number(row.amount) / twin.amount) : twin.baseAmount, category: row.category || twin.category });
-			}
 			const ids = statementIds(fresh);
 			if (fresh.length && !(await this.saveTransactions(fresh, userId, (_row, index) => ids[index]!))) return;
 		} catch (error) {
 			new Notice((error as Error).message, 7000);
 			return;
 		}
-		new Notice(tr(`Entered ${fresh.length} transaction(s) from ${name}${fixes.length ? `; corrected ${fixes.length} entered the other way round before` : ''}.`, `已从 ${name} 入账 ${fresh.length} 笔${fixes.length ? `，改正之前记反的 ${fixes.length} 笔` : ''}。`));
+		let corrected = 0;
+		for (const { twin, row } of fixes) {
+			try {
+				await this.dataService.updateTransaction(twin, { ...twin, amount: Number(row.amount), baseAmount: twin.amount ? twin.baseAmount * (Number(row.amount) / twin.amount) : twin.baseAmount, category: row.category || twin.category, paymentMethod: row.paymentMethod || twin.paymentMethod });
+				corrected++;
+			} catch (error) {
+				new Notice(tr(`Could not correct ${twin.date} ${twin.description}: ${(error as Error).message}`, `没能改正 ${twin.date} ${twin.description}：${(error as Error).message}`), 10000);
+			}
+		}
+		const fixesDone = corrected;
+		new Notice(tr(`Entered ${fresh.length} transaction(s) from ${name}${fixesDone ? `; corrected ${fixesDone} entered the other way round before` : ''}.`, `已从 ${name} 入账 ${fresh.length} 笔${fixesDone ? `，改正之前记反的 ${fixesDone} 笔` : ''}。`));
 		this.refreshDashboards();
 	}
 
@@ -616,7 +626,7 @@ export default class AccountingPlugin extends Plugin {
 			preview = image ? { imageSrc: this.app.vault.getResourcePath(image) } : { text: text.slice(0, 1200) };
 		}
 		const duplicates = await this.findDuplicates(draft.rows, draft.userId);
-		const result = await new ReviewImportModal(this.app, withDraftIds(draft.rows, draft.hash), userName, draft.source, preview, tr('AI draft', 'AI 草稿'), {
+		const result = await new ReviewImportModal(this.app, withDraftIds(draft.rows, draft.hash, draft.id.slice(16)), userName, draft.source, preview, tr('AI draft', 'AI 草稿'), {
 			duplicates,
 			leftOut: new Set(duplicates.keys()),
 			onDiscard: async () => { await this.discardDraft(draft.id); new Notice(tr('Draft discarded. The original file is kept.', '已丢弃草稿，原始文件保留。')); },
@@ -624,8 +634,9 @@ export default class AccountingPlugin extends Plugin {
 		}).review();
 		if (!result) return;
 		let months: string[] | null;
-		const stem = draft.hash.slice(0, 32);
-		const toSave = draftRowsToSave(withDraftIds(result, draft.hash), (await this.dataService.getAllData()).filter(s => (s.userId ?? 'default') === draft.userId).flatMap(s => s.transactions), stem);
+		// A second member's draft of the same receipt has its own entry ids too.
+		const stem = draft.hash.slice(0, 32) + draft.id.slice(16);
+		const toSave = draftRowsToSave(withDraftIds(result, draft.hash, draft.id.slice(16)), (await this.dataService.getAllData()).filter(s => (s.userId ?? 'default') === draft.userId).flatMap(s => s.transactions), stem);
 		try {
 			months = toSave.length ? await this.saveTransactions(toSave, draft.userId, (_row, index) => `${stem}-${index}`) : [];
 		} catch (error) {
