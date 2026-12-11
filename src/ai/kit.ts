@@ -1,4 +1,4 @@
-import { Platform, requestUrl } from 'obsidian';
+import { Notice, Platform, requestUrl } from 'obsidian';
 import { AiClient, AiError, ModelCache, explainError, getProvider, nodeCliRunner, requestUrlTransport, type KeyStore, type Lang, type ModelCacheData } from '../vendor/rex-ai-kit/index';
 import { isZh } from '../i18n';
 
@@ -15,6 +15,7 @@ export function createAiClient(keys: KeyStore, cache: ModelCacheData | undefined
         cache: new ModelCache(cache),
         cli: Platform.isDesktopApp ? nodeCliRunner() : undefined,
         lang: aiLang(),
+        warn: (message) => new Notice(message, 15000),
     });
 }
 
