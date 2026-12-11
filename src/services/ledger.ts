@@ -137,11 +137,16 @@ export function statementRowId(row: Row): string {
  * dropped here: the review shows them, left out, for the person to decide.
  */
 export function draftRowsToSave<T extends Row>(rows: T[], existing: Row[], stem: string): T[] {
-    const byId = new Map(existing.filter(tx => tx.id).map(tx => [tx.id!, tx]));
+    const taken = new Set(existing.map(tx => tx.id).filter((id): id is string => !!id));
     return rows.map(row => {
-        const other = row.id ? byId.get(row.id) : undefined;
-        const same = other && other.date === row.date && Math.abs(other.amount - row.amount) < 0.005 && other.currency === row.currency && (other.description ?? '') === (row.description ?? '');
-        return other && !same ? { ...row, id: `${stem}-${statementRowId(row)}` } : row;
+        // A row the review showed as already entered and the person kept anyway is entered too, under an id of its
+        // own; an id already in the ledger would make the ledger skip it while the notice says it was entered.
+        if (!row.id || !taken.has(row.id)) { if (row.id) taken.add(row.id); return row; }
+        const base = `${stem}-${statementRowId(row)}`;
+        let id = base;
+        for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+        taken.add(id);
+        return { ...row, id };
     });
 }
 

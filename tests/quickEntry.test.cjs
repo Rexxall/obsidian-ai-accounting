@@ -106,3 +106,14 @@ test('a decimal comma is read only in a number of its own: 12月5,20 EUR, PS5,20
  assert.equal(p('coffee 12,50 EUR',c).amount,12.5);
  assert.notEqual(p('coffee 12,50 ICE',c).amount,12.5,'ICE is not a currency');
 });
+
+test('final review: hk$ and nt$ in lower case, €12,50, 12,50 euros and 12,50 块 are read right',()=>{
+ const c={...ctx,today:'2026-12-11'};
+ const hk=p('lunch hk$50',c); assert.equal(hk.amount,50); assert.equal(hk.currency,'HKD');
+ assert.equal(p('lunch nt$100',c).currency,'TWD');
+ const eur=p('coffee €12,50',c); assert.equal(eur.amount,12.5); assert.equal(eur.currency,'EUR');
+ assert.equal(p('coffee 12,50 euros',c).amount,12.5);
+ const cny=p('午饭 12,50 块',c); assert.equal(cny.amount,12.5); assert.equal(cny.currency,'CNY');
+ assert.equal(p('PS5,20 EUR',c).amount,20,'still a name');
+ assert.equal(p('2 coffees 12/5,20 EUR',c).amount,20,'still a date');
+});

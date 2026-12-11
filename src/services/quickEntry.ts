@@ -153,7 +153,7 @@ function readAmount(token: string, next: string | undefined, yen: string): { hit
     if (scale === '万') amount *= 10000;
     let currency: string | null = null;
     if (symbol === '¥' || symbol === '￥') currency = yen;
-    else if (symbol) currency = SYMBOLS[symbol] ?? null;
+    else if (symbol) currency = SYMBOLS[symbol.toUpperCase()] ?? null;
     if (suffix) {
         const code = currencyWord(suffix);
         if (!code) return null; // "2個", "7-11": a number inside a word, not an amount
@@ -185,11 +185,18 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
         // "12,50 EUR": a decimal comma only in a number of its own right before a currency, so "12/5,20 EUR", "12月5,20 EUR"
         // and "PS5,20 EUR" keep their date or name and the amount 20.
         // A lower-case word may touch it ("coffee12,50 EUR"); a model name or a CJK word ("PS5", "买2") keeps its number.
-        .replace(/(^|[^\d.,/-])(\d+),(\d{1,2})(?=\s*(?:(?:eur|usd|gbp|jpy|cny|rmb|hkd|twd|krw|chf|aud|cad|sgd|thb)\b|[€£$¥￥円元]))/gi,
-            (whole, before: string, int: string, dec: string, at: number, all: string) => before === '' || /\s/.test(before) || (/[a-z]/.test(before) && !/[A-Z]/.test(all.charAt(at - 1))) ? `${before}${int}.${dec}` : whole)
+        // A currency symbol before it counts too ("€12,50"), and any currency word after it ("12,50 euros", "12,50 块").
+        .replace(/(^|[^\d.,/-])(\d+),(\d{1,2})(?!\d)(?=\s*([^\s\d.,]*))/gu,
+            (whole, before: string, int: string, dec: string, after: string, at: number, all: string) => {
+                const symbolBefore = /[€£$¥￥₩]/.test(before);
+                const currencyAfter = !!after && (!!currencyWord(after) || /^[€£$¥￥円元]/.test(after));
+                if (!symbolBefore && !currencyAfter) return whole;
+                const free = before === '' || /\s/.test(before) || symbolBefore || (/[a-z]/.test(before) && !/[A-Z]/.test(all.charAt(at - 1)));
+                return free ? `${before}${int}.${dec}` : whole;
+            })
         .replace(/(\p{L})((?:US\$|HK\$|NT\$|[$€£₩¥￥])?\d)/gu, (whole, letter: string, num: string, at: number, all: string) =>
             // 月 in "12月5日" stays; so do the letters of US$, HK$ and NT$.
-            letter === '月' || (num.startsWith('$') && /(?:US|HK|NT)$/.test(all.slice(Math.max(0, at - 1), at + 1))) ? whole : `${letter} ${num}`)
+            letter === '月' || (num.startsWith('$') && /(?:US|HK|NT)$/i.test(all.slice(Math.max(0, at - 1), at + 1))) ? whole : `${letter} ${num}`)
         // A comma inside "1,540" is a thousands separator, anywhere else it separates words.
         .split(/[\s，、。]+|,(?!\d{3}(?!\d))/).filter(Boolean);
     const yen = ctx.currency === 'CNY' ? 'CNY' : 'JPY';

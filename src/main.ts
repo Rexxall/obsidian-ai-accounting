@@ -21,7 +21,7 @@ import { moveKeys } from "./services/migrate";
 import { isZh, tr } from "./i18n";
 import { decodeStatement, readStatement } from "./services/statement";
 import { Origin, fromHistory, learn } from "./services/categorize";
-import { applyChanges, draftRowsToSave, entryKind, guessIncomeCategory, matchTwins, incomeCategories, maybeEntered, noteChanges, rowKeys, sameEntry, statementIds, withDraftIds, type RowChange } from "./services/ledger";
+import { applyChanges, draftRowsToSave, entryKind, flippedTwin, guessIncomeCategory, matchTwins, incomeCategories, maybeEntered, noteChanges, rowKeys, sameEntry, statementIds, withDraftIds, type RowChange } from "./services/ledger";
 import { registerBasesViewWhenReady } from "./basesSupport";
 import { LEDGER_VIEW_ID, ledgerViewRegistration } from "./LedgerBasesView";
 import { withCssClass } from "./services/noteClass";
@@ -540,7 +540,8 @@ export default class AccountingPlugin extends Plugin {
 		for (const [i, out] of carried) { if (out) leftOut.add(i); else leftOut.delete(i); }
 		// The rows as this review shows them, so a Flip can tell what the person changed here.
 		const shown = rows.map((row, i) => ({ ...row, removed: leftOut.has(i) }));
-		const reviewed = await new ReviewImportModal(this.app, rows, userName, name, { text: summary }, tr('Statement draft', '账单草稿'), {
+		// Each row carries its place, so a correction shown on a row is applied to that row's entry only.
+		const reviewed = await new ReviewImportModal(this.app, rows.map((row, i) => ({ ...row, reviewRow: i })), userName, name, { text: summary }, tr('Statement draft', '账单草稿'), {
 			duplicates,
 			replaces: new Map([...twins].map(([i, tx]) => [i, `${tx.amount > 0 ? '+' : ''}${tx.amount} ${tx.currency}`])),
 			suggested,
@@ -552,9 +553,14 @@ export default class AccountingPlugin extends Plugin {
 		}).review();
 		if (!reviewed?.length) return;
 		// Only entries the review showed as corrected are rewritten, each once; any other row is entered as new.
-		const shownTwins = new Set(twins.values());
-		const fixes = [...matchTwins(reviewed, userLedger)].filter(([, twin]) => shownTwins.has(twin)).map(([i, twin]) => ({ twin, row: reviewed[i]! }));
-		const fresh = reviewed.filter(row => !fixes.some(fix => fix.row === row));
+		// A row whose amount was changed in the review no longer matches and is entered as new.
+		const placeOf = (row: TransactionData) => (row as TransactionData & { reviewRow?: number }).reviewRow;
+		const fixes = reviewed.flatMap(row => {
+			const at = placeOf(row);
+			const twin = at === undefined ? undefined : twins.get(at);
+			return twin && flippedTwin(row, twin) ? [{ twin, row }] : [];
+		});
+		const fresh = reviewed.filter(row => !fixes.some(fix => fix.row === row)).map(({ reviewRow: _place, ...row }: TransactionData & { reviewRow?: number }) => row);
 		// New rows first: a missing exchange rate can still cancel everything before an entry is rewritten.
 		try {
 			const ids = statementIds(fresh, new Set(userLedger.map(tx => tx.id).filter((id): id is string => !!id)));

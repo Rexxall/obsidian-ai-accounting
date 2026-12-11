@@ -167,11 +167,13 @@ function sourceOf(header: string[], map: Record<Column, number>): Statement['sou
 }
 
 /** A direction cell that says money went out, or came in. Alipay's 不计收支 says neither: a transfer. */
-const OUT = /支出|expense|^debit$|^dr$|^atm\b|出金|支払|引出|振込出金/i;
+const OUT = /支出|expense|^debit$|^dr$|出金|支払|引出|振込出金/i;
 const IN = /收入|income|^credit$|^cr$|入金|預入|振込入金/i;
 /** A type value that names a move between your own accounts. */
 // The whole value, so "Transfer fee" (a charge) is not one.
 const TRANSFER_WORD = /^\s*(?:(?:internal|own|account)\s+)?transfers?\s*$|^\s*(?:振替|转账|轉帳)\s*$/i;
+/** A type value that is only a direction, nothing else: the only kind that may say which sign a signed file uses. */
+const PLAIN_DIRECTION = /^\s*(?:debit|dr|credit|cr|出金|入金|支出|收入|支払|入出金)\s*$/i;
 /** Neither in nor out: Alipay's 不计收支. */
 const NEITHER = /不计收支|不計收支/;
 
@@ -218,7 +220,7 @@ export function signOf(amounts: (number | null)[], balances: (number | null)[], 
 
 /** Words of money coming in: a refund, pay, interest. */
 // Interest is left out: "LOAN INTEREST" is paid, not received.
-const MONEY_IN = /退款|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])|給料|給与|賞与|工资|薪|salary|payroll|paycheck/i;
+const MONEY_IN = /退款|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])|給料|給与|賞与|工资|薪资|薪水|salary|payroll|paycheck/i;
 
 const SKIP_STATUS = /关闭|失败|取消|撤销|closed|failed|cancel/i;
 const REFUND = /退款|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])/i;
@@ -242,26 +244,31 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     const wallet = source === 'alipay' || source === 'wechat';
     // Under a Type column, a value that names a transfer is one; any other value (Purchase, Direct deposit) follows
     // its sign, as 0.11.0 read it. Alipay's and WeChat's own columns keep "neither way is a transfer".
+    // A row with no readable date, or closed or cancelled, is dropped later, so it has no say here.
+    const live = (row: string[]) => !SKIP_STATUS.test(cell(row, 'status')) && !!normalizeDate(cell(row, 'date'));
+    // Transfers count here too: a file that writes a transfer out as negative writes money out as negative.
+    const anyNegative = body.filter(live).some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
     const bySign = (row: string[]) => {
         const dir = cell(row, 'direction');
-        if (IN.test(dir) || OUT.test(dir) || wallet || NEITHER.test(dir)) return false;
+        if (wallet || NEITHER.test(dir)) return false;
+        // A file with negative amounts writes its direction in the sign, as 0.10.1 read it: a type such as
+        // "ATM Deposit", 一括支払 or ATM入金 never turns a row around or drops a refund's sign.
+        if (anyNegative && map.amount !== -1) return !TRANSFER_WORD.test(dir);
+        if (IN.test(dir) || OUT.test(dir)) return false;
         // A transfer between your own accounts never goes to the AI or the ledger as spending, whatever the column is called.
         return !TRANSFER_WORD.test(dir);
     };
     // The type column a file has beside its Debit and Credit columns (which decide the direction) still names transfers.
     const typeIndex = header.map(clean).findIndex(name => COLUMNS.direction.map(clean).includes(name));
-    // A row with no readable date, or closed or cancelled, is dropped later, so it has no say here.
-    const live = (row: string[]) => !SKIP_STATUS.test(cell(row, 'status')) && !!normalizeDate(cell(row, 'date'));
     // One signed amount column: spending written as negative (bank style) or as positive (card style, negatives are
     // refunds). A card export with one refund must not turn every charge into income, nor a bank file with more
     // deposits than withdrawals turn every deposit into spending. See signOf. Closed or cancelled rows are dropped
     // later, so they do not get a say here.
     const signedRows = map.amount === -1 || map.debit !== -1 ? [] : (map.direction === -1 ? body : body.filter(bySign)).filter(live);
     const signed = map.amount !== -1 && map.debit === -1 && (map.direction === -1 || body.some(bySign));
-    // Transfers count here too: a file that writes a transfer out as negative writes money out as negative.
-    const anyNegative = body.filter(live).some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
-    // Rows whose type does say which way (Debit, 出金) show how the file writes spending.
-    const labelled = map.direction === -1 ? [] : body.filter(row => live(row) && !bySign(row)).flatMap(row => {
+    // Rows whose type does say which way show how the file writes spending; in a file with negative amounts only a
+    // type that is a plain direction (Debit, Credit, 出金, 入金) counts, not "ATM Deposit" or 一括支払.
+    const labelled = map.direction === -1 ? [] : body.filter(row => live(row) && (anyNegative ? PLAIN_DIRECTION.test(cell(row, 'direction')) : !bySign(row))).flatMap(row => {
         const value = parseAmount(cell(row, 'amount'));
         if (!value) return [];
         const dir = cell(row, 'direction');

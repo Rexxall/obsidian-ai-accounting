@@ -151,7 +151,7 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
   assert.notEqual(out[0].id,'abc-0');
   assert.equal(L.draftRowsToSave(rows,existing,stem)[0].id,out[0].id,'the same on every try');
   assert.equal(out[1].id,'abc-1');
-  assert.equal(L.draftRowsToSave([{id:'abc-0',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}],existing,stem)[0].id,'abc-0','the same row keeps its number, so the ledger skips it');
+  assert.notEqual(L.draftRowsToSave([{id:'abc-0',date:'2026-11-02',description:'B',amount:5,currency:'JPY'}],existing,stem)[0].id,'abc-0','a row kept although it is already entered is entered too, not skipped behind the old id');
  });
  test('possible repeats start left out, only within the member the rows go to',()=>{
   const main=require('node:fs').readFileSync('src/main.ts','utf8');
@@ -262,7 +262,7 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
  test('the correction runs after the new rows are saved, only for rows shown as corrections, and keeps the payment method',()=>{
   const main=require('node:fs').readFileSync('src/main.ts','utf8');
   assert.ok(main.indexOf('await this.saveTransactions(fresh, userId')<main.indexOf('await this.dataService.updateTransaction(twin,'));
-  assert.match(main,/filter\(\(\[, twin\]\) => shownTwins\.has\(twin\)\)/);
+  assert.match(main,/const twin = at === undefined \? undefined : twins\.get\(at\);\n\t\t\treturn twin && flippedTwin\(row, twin\)/);
   assert.match(main,/paymentMethod: row\.paymentMethod \|\| twin\.paymentMethod/);
  });
  test('a charge and a same-size return on one day keep their own edits across a Flip',()=>{
@@ -314,10 +314,28 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
   const ds=require('node:fs').readFileSync('src/services/DataService.ts','utf8');
   const split=ds.slice(ds.indexOf('public async splitTransaction'),ds.indexOf('public async updateTransaction'));
   assert.match(split,/for \(const record of added\) await this\.deleteTransaction\(record\)/);
-  assert.match(split,/current === content \? originalContent : current/);
+  assert.match(split,/const at = rows\.findIndex\(line => recordId\(line\) === splitId\);\n\s*if \(at >= 0\) rows\[at\] = originalLine;/);
+  assert.match(split,/sourcePath: this\.ledgerPath\(folder, yearMonth\)/);
  });
  test('two members set to one folder do not count its ledgers twice',()=>{
   const ds=require('node:fs').readFileSync('src/services/DataService.ts','utf8');
   assert.match(ds,/if \(scanned\.has\(key\)\) continue;/);
  });
 }
+
+// 2026-12-11 final review
+{
+ test('a correction shown on a row is applied to that row\'s entry even when the purchase beside it was left out',()=>{
+  const main=require('node:fs').readFileSync('src/main.ts','utf8');
+  assert.match(main,/rows\.map\(\(row, i\) => \(\{ \.\.\.row, reviewRow: i \}\)\)/);
+ });
+ test('a refund stays a refund while its amount box is emptied or a 0 is typed',()=>{
+  const modal=require('node:fs').readFileSync('src/modals/ReviewImportModal.ts','utf8');
+  assert.match(modal,/row\.amount = refund \? -value : value;/);
+  assert.doesNotMatch(modal,/row\.amount = entryKind\(row\) === 'refund' \? -value : value;/);
+ });
+}
+test('the budget card counts this month on this computer\'s calendar',()=>{
+ const dash=require('node:fs').readFileSync('src/DashboardView.ts','utf8');
+ assert.doesNotMatch(dash,/new Date\(\)\.toISOString\(\)\.slice\(0, 7\)/);
+});

@@ -201,9 +201,10 @@ test('a type column whose values are not money in or out (Card payment, ATM, 振
  const j=readStatement(jp,'CNY');
  assert.deepEqual(plain(j.rows.map(r=>[r.description,r.amount,r.currency,r.hint])),[['ミナト',1500,'JPY',''],['ATM',10000,'JPY','']]);
  assert.deepEqual(plain(j.incomeRows.map(r=>r.description)),['キュウリョウ']);
- // Words that do say which way still decide: DEBIT and ATM are money out, 5 and 20, as 0.10.1 read them.
+ // A plain direction word still says which sign the file uses: DEBIT is +5 here, so -20 is money back (Flip reads
+ // it the other way). 0.10.1 read both rows as transfers.
  const mixed=readStatement('Date,Type,Description,Amount\n2026-11-01,DEBIT,A,5\n2026-11-02,ATM,B,-20\n','USD');
- assert.deepEqual(plain(mixed.rows.map(r=>[r.description,r.amount])),[['A',5],['B',20]]);
+ assert.deepEqual(plain(mixed.rows.map(r=>[r.description,r.amount])),[['A',5],['B',-20]]);
 });
 test('a Traditional Chinese 金額 column without a currency column is not read as yen',()=>{
  const s=readStatement('日期,摘要,金額\n2026/11/01,便利商店,-120\n2026/11/02,薪水,30000\n','TWD');
@@ -310,4 +311,18 @@ test('a transfer written negative still says the file writes money out as negati
  const st=plain(readStatement('Date,Type,Description,Amount\n2026-12-01,Transfer,Own,-500\n2026-12-02,Credit,Salary,500\n2026-12-03,Deposit,Bonus,200\n','JPY'));
  assert.ok(st.incomeRows.some(r=>r.description==='Bonus'),'Bonus is money in');
  assert.ok(!st.rows.some(r=>r.description==='Bonus'));
+});
+
+// 2026-12-11 final review: a type that is not a plain direction never turns a signed row around
+test('ATM Deposit, ATM入金 and 一括支払 follow their sign; one 薪 in a shop name does not turn a file around',()=>{
+ const en=plain(readStatement('Date,Description,Transaction Type,Amount\n2026-12-01,ATM Cash Deposit,ATM Deposit,500.00\n2026-12-02,Supermarket,Card Payment,-80.00\n2026-12-03,Coffee Shop,Card Payment,-5.00\n','USD'));
+ assert.deepEqual(en.rows.map(r=>[r.description,r.amount]),[['Supermarket',80],['Coffee Shop',5]]);
+ assert.deepEqual(en.incomeRows.map(r=>[r.description,r.amount]),[['ATM Cash Deposit',500]]);
+ const ja=plain(readStatement('取引日,摘要,取引区分,取引金額,残高\n2026/12/01,ATM現金入金,ATM入金,50000,150000\n2026/12/02,コンビニ,カード,-1000,149000\n2026/12/03,スーパー,振込,-3000,146000\n','JPY'));
+ assert.deepEqual(ja.rows.map(r=>[r.description,r.amount]),[['コンビニ',1000],['スーパー',3000]]);
+ const card=plain(readStatement('利用日,ご利用先,取引区分,利用金額\n2026/12/01,Amazon,一括支払,3000\n2026/12/02,Amazon 返品,一括支払,-3000\n','JPY'));
+ assert.deepEqual(card.rows.map(r=>r.amount),[3000,-3000]);
+ assert.equal(card.signed,true,'Flip is offered');
+ const wood=plain(readStatement('Date,Description,Amount\n2026-12-01,薪火烤肉,-120.00\n2026-12-02,全家便利店,-15.00\n2026-12-03,咖啡,-30.00\n','CNY'));
+ assert.deepEqual(wood.rows.map(r=>r.amount),[120,15,30]);
 });

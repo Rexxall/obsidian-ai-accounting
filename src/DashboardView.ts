@@ -1805,7 +1805,8 @@ export class DashboardView extends ItemView {
         const hasRecurring = settings.recurring.some(r => r.enabled && r.amount > 0);
         if (!hasBudgets && !hasRecurring) return;
 
-        const month = new Date().toISOString().slice(0, 7);
+        // This month on this computer's calendar, not in UTC (the 1st before 9:00 in Japan is still the 1st).
+        const month = localDate().slice(0, 7);
         const card = parent.createDiv({ cls: 'ap-card is-flat aa-budget' });
         const head = card.createDiv({ cls: 'ap-split' });
         head.createDiv({ cls: 'ap-label', text: tr(`Budget this month · ${settings.baseCurrency}`, `本月预算 · ${settings.baseCurrency}`) });

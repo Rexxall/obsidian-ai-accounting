@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+- **A statement whose amounts carry a sign is read by the sign, as in 0.10.1:** a type such as `ATM Deposit`, `ATM入金` or `一括支払` no longer turns rows around or drops a refund's minus; only a type that is just a direction (Debit, Credit, 出金, 入金) says which sign the file uses. One 薪 in a shop's name (薪火烤肉) no longer reads a whole file as refunds.
+- A correction shown on a row (*Corrects +30 entered the other way round*) is applied to that row's entry, also when the purchase beside it was left out; a row whose amount you changed in the review is entered as new.
+- In the review, a refund stays a refund while you retype its amount (an emptied box or a 0 on the way to 0.50 turned it into spending).
+- A receipt row you keep although it is already entered is entered under an id of its own, instead of being skipped while the notice said it was entered and the file was archived.
+- A failed split is taken back also when a member's ledger folder was changed or two members share one folder.
+- One-line entry reads `hk$50` and `nt$100` as HKD and TWD, and `€12,50`, `12,50 euros` and `12,50 块` as 12.50.
+- The budget card counts this month on this computer's calendar, not in UTC (early on the 1st in Japan it counted the month before).
 - **The add row at the end of the ledger is in the currency the page shows again**, as in 0.10.1 (0.11.0 used the default input currency, so 100 typed on a CNY page became 100 JPY); the amount field now names the currency.
 - A split that cannot write one member's share is taken back: the rows added for the others are removed and the original entry gets its amount back.
 - Two members set to the same ledger folder no longer count its entries twice; the folder's ledgers count for the first of them.
 - A statement row you tick in although it may already be entered is entered under the next free id instead of being dropped behind the earlier entry's id. A receipt read again is checked with its entry ids, so the entry made from it (also after you corrected its amount) is shown as already entered.
-- A statement row of type `ATM` is money out, as 0.10.1 read it.
 - **A refund 0.11.0 entered the wrong way round is corrected, not repeated.** Importing the same statement again turns that `+30` into the `−30` refund it was (the row says *Corrects +30 entered the other way round*), so the month shows 70 spent, not 130. Only spending entered from a statement is corrected, each entry once, and never when the ledger already holds that refund or the statement also lists the purchase itself (a same-day return stays a purchase and a return). The new rows are saved first, so cancelling a missing exchange rate changes nothing.
 - **Rows the ledger already has are shown as entered**, also after you corrected their amount (re-reading a receipt you fixed from 100 to 80 no longer adds 100 beside it) and after *Later*. A row with no readable amount is never taken for an entry. Two identical lines in one statement (two ¥5 bus fares) are both entered.
 - **Flipping twice gives back the first reading:** each row keeps your choices by its own date, text, size and currency, whatever order the readings list it in; what you ticked in or out wins over the *maybe already entered* default.

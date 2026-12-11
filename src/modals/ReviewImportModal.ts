@@ -156,11 +156,15 @@ export class ReviewImportModal extends Modal {
             const kindField = editor.createDiv({ cls: 'aa-review-field is-kind' });
             kindField.createSpan({ cls: 'ap-cap', text: tr('Type', '类型') });
             const seg = kindField.createDiv({ cls: 'ap-seg aa-kind-seg', attr: { role: 'radiogroup', 'aria-label': tr('Type', '类型') } });
+            // Whether the row is a refund is kept here, not read off the amount: an emptied box (NaN) or a 0 typed on the way
+            // to 0.50 must not turn a refund into spending.
+            let refund = Number(row.amount) < 0;
             const kindButtons = KINDS().map(({ kind, label }) => {
                 const btn = seg.createEl('button', { text: label, attr: { role: 'radio' } });
                 btn.onclick = () => {
                     const abs = Math.abs(Number(row.amount));
                     const was = entryKind(row);
+                    refund = kind === 'refund';
                     if (kind === 'refund') row.amount = Number.isFinite(abs) ? -abs : NaN;
                     else row.amount = Number.isFinite(abs) ? abs : NaN;
                     if (kind === 'transfer' && was !== 'transfer') row.category = `${tr('Transfer', TRANSFER_CATEGORY)} / ${(row.category.split('/')[1] || tr('Other', '其他')).trim()}`;
@@ -201,7 +205,7 @@ export class ReviewImportModal extends Modal {
                 input.addEventListener('input', () => {
                     if (key === 'amount') {
                         const value = input.value.trim() ? Math.abs(Number(input.value)) : NaN;
-                        row.amount = entryKind(row) === 'refund' ? -value : value;
+                        row.amount = refund ? -value : value;
                     } else row[key] = key === 'currency' ? input.value.trim().toUpperCase() : input.value;
                     refresh();
                 });
@@ -215,7 +219,8 @@ export class ReviewImportModal extends Modal {
 
             const draw = () => {
                 const missing = FIELDS().filter(field => this.isMissing(row, field.key));
-                const kind = entryKind(row);
+                // While the amount box is empty a refund still shows as a refund.
+                const kind = refund && entryKind(row) === 'expense' ? 'refund' : entryKind(row);
                 methodCap?.setText(kind === 'income' ? tr('Into account', '入账账户') : tr('Payment method', '支付方式'));
                 item.toggleClass('is-removed', !!row.removed);
                 removeBtn.setText(row.removed ? tr('Keep this row', '保留这笔') : tr('Leave this row out', '不入这笔'));

@@ -584,8 +584,10 @@ export class DataService {
         let targetLine = lines[updateIndex];
         if (!targetLine) return; // Lint fix
 
+        const splitId = originalTx.id || newRecordId();
+        const originalLine = targetLine;
         lines[updateIndex] = renderTransaction({
-            ...originalTx, id: originalTx.id || newRecordId(),
+            ...originalTx, id: splitId,
             amount: newOriginalAmount, baseAmount: newOriginalBase,
             description: splitDescription(originalTx.description)
         });
@@ -626,11 +628,19 @@ export class DataService {
                     paymentMethod: originalTx.paymentMethod
                 };
                 await this.appendBatchToMonthlyReport(yearMonth, [record], newTx.userId);
-                added.push({ ...record, userId: newTx.userId });
+                // Where it went, the same way the append chose the folder, so taking it back finds it.
+                const folder = this.settings.users.find(u => u.id === newTx.userId)?.folder ?? this.settings.financeFolderPath;
+                added.push({ ...record, userId: newTx.userId, sourcePath: this.ledgerPath(folder, yearMonth) });
             }
         } catch (error) {
             for (const record of added) await this.deleteTransaction(record).catch(() => undefined);
-            await this.app.vault.process(file, current => current === content ? originalContent : current);
+            // The original row gets its amount back, wherever the file has changed around it (a shared folder).
+            await this.app.vault.process(file, current => {
+                const rows = current.split('\n');
+                const at = rows.findIndex(line => recordId(line) === splitId);
+                if (at >= 0) rows[at] = originalLine;
+                return rows.join('\n');
+            });
             this.fileCache.delete(file.path);
             await this.updateMonthlyFileVisuals(file);
             throw error;
