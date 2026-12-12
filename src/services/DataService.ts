@@ -345,7 +345,8 @@ export class DataService {
 
         return section;
     }
-    public async appendBatchToMonthlyReport(yearMonth: string, transactions: TransactionRecord[], userId?: string) {
+    public async appendBatchToMonthlyReport(yearMonth: string, transactions: TransactionRecord[], userId?: string,
+        afterWrite?: (file: TFile, rows: string[]) => Promise<void>) {
         // Determine folder path
         let folderPath = this.settings.financeFolderPath;
         // Default to current user if not specified? Or strictly follow logic.
@@ -374,9 +375,10 @@ export class DataService {
         if (file instanceof TFile) {
             const prepared = transactions.map(data => ({ ...data, id: data.id || newRecordId() }));
             prepared.forEach(validateTransaction);
+            const rows: string[] = [];
             await this.app.vault.process(file, current => {
+                rows.length = 0;
                 const knownIds = new Set(current.split('\n').map(recordId).filter(Boolean));
-                const rows: string[] = [];
                 for (const data of prepared) {
                     if (knownIds.has(data.id)) continue;
                     if (data.date.slice(0, 7) !== yearMonth) throw new Error(tr('The date does not match the ledger month.', '交易日期与月份不一致。'));
@@ -386,7 +388,8 @@ export class DataService {
                 return rows.length ? current.trimEnd() + '\n' + rows.join('\n') + '\n' : current;
             });
             this.fileCache.delete(file.path);
-            await this.updateMonthlyFileVisuals(file);
+            if (afterWrite) await afterWrite(file, rows);
+            else await this.updateMonthlyFileVisuals(file);
         }
     }
 
@@ -555,13 +558,8 @@ export class DataService {
             return;
         }
 
-        let content = await this.app.vault.read(file);
-
-        // 2. Locate the line.
-        // We match strictly on Date, Description, Amount.
-        // Note: Amount in file is string.
-        const originalContent = content;
-        const sourceIndex = locateTransaction(content.split('\n'), originalTx);
+        let expected = await this.app.vault.read(file);
+        const sourceIndex = locateTransaction(expected.split('\n'), originalTx);
 
         // 3. Update Original Transaction
         // Calculate new amount for original user
@@ -576,42 +574,13 @@ export class DataService {
         const rate = originalTx.rate;
         const newOriginalBase = newOriginalAmount * rate;
 
-        const lines = content.split('\n');
-        const updateIndex = sourceIndex;
-
-        if (updateIndex === -1) return;
-
-        let targetLine = lines[updateIndex];
-        if (!targetLine) return; // Lint fix
-
-        const splitId = originalTx.id || newRecordId();
-        const originalLine = targetLine;
-        lines[updateIndex] = renderTransaction({
-            ...originalTx, id: splitId,
+        const splitLine = renderTransaction({
+            ...originalTx, id: originalTx.id || newRecordId(),
             amount: newOriginalAmount, baseAmount: newOriginalBase,
             description: splitDescription(originalTx.description)
         });
 
-        content = lines.join('\n');
-
-        // Update Frontmatter (decrease total)
-        // Actually, processFrontMatter is async and handles read/write.
-        // But we are modifying content string manually.
-        // Mixed approach is dangerous.
-        // Better: Modify content string manually for frontmatter too.
-        // simple regex for frontmatter?
-        // Or assume DataService.regenerateVisuals will fix it?
-        // updateMonthlyFileVisuals re-calculates EVERYTHING from parsed tables.
-        // So we just need to save the table change!
-
-        await this.app.vault.process(file, current => {
-            if (current !== originalContent) throw new Error(tr('The entry changed. Refresh before splitting.', '原账目已变化，请刷新后分账。'));
-            return content;
-        });
-        this.fileCache.delete(file.path);
-
-        // 4. Create New Transactions for other users. If one cannot be written, the split is taken back: the rows
-        // already added for others are removed and the original entry gets its amount back, so no money goes missing.
+        // Write the original last so a failed split never restores an old copy over a concurrent edit.
         const added: TransactionRecord[] = [];
         try {
             for (const newTx of newTransactions) {
@@ -627,22 +596,36 @@ export class DataService {
                     rate: rate,
                     paymentMethod: originalTx.paymentMethod
                 };
-                await this.appendBatchToMonthlyReport(yearMonth, [record], newTx.userId);
-                // Where it went, the same way the append chose the folder, so taking it back finds it.
-                const folder = this.settings.users.find(u => u.id === newTx.userId)?.folder ?? this.settings.financeFolderPath;
-                added.push({ ...record, userId: newTx.userId, sourcePath: this.ledgerPath(folder, yearMonth) });
+                await this.appendBatchToMonthlyReport(yearMonth, [record], newTx.userId, async (target, [sourceRow]) => {
+                    if (!sourceRow) throw new Error(tr('The share was not added. Refresh the ledger.', '分账未写入，请刷新账本。'));
+                    added.push({ ...record, sourcePath: target.path, sourceRow });
+                    // Allow only our own appends in a shared file. Refresh it once, after the original is written.
+                    if (target.path === file.path) expected = expected.trimEnd() + '\n' + sourceRow + '\n';
+                    else await this.updateMonthlyFileVisuals(target);
+                });
             }
-        } catch (error) {
-            for (const record of added) await this.deleteTransaction(record).catch(() => undefined);
-            // The original row gets its amount back, wherever the file has changed around it (a shared folder).
             await this.app.vault.process(file, current => {
+                if (current !== expected) throw new Error(tr('The entry changed. Refresh before splitting.', '原账目已变化，请刷新后分账。'));
                 const rows = current.split('\n');
-                const at = rows.findIndex(line => recordId(line) === splitId);
-                if (at >= 0) rows[at] = originalLine;
+                rows[sourceIndex] = splitLine;
                 return rows.join('\n');
             });
             this.fileCache.delete(file.path);
-            await this.updateMonthlyFileVisuals(file);
+        } catch (error) {
+            for (const record of added) {
+                let target: TFile;
+                try {
+                    target = await this.removeTransactionRow(record);
+                } catch {
+                    new Notice(tr(`Split failed. Check ${record.sourcePath} for a remaining share before retrying.`, `分账失败。重试前请核对 ${record.sourcePath} 中是否还留有分账记录。`), 10000);
+                    continue;
+                }
+                try {
+                    await this.updateMonthlyFileVisuals(target);
+                } catch {
+                    new Notice(tr(`The share was removed, but the report for ${target.path} could not be refreshed.`, `分账记录已删除，但 ${target.path} 的报表刷新失败。`), 10000);
+                }
+            }
             throw error;
         }
 
@@ -668,6 +651,11 @@ export class DataService {
     }
 
     public async deleteTransaction(targetTx: TransactionRecord) {
+        const file = await this.removeTransactionRow(targetTx);
+        await this.updateMonthlyFileVisuals(file);
+    }
+
+    private async removeTransactionRow(targetTx: TransactionRecord) {
         const file = this.getLocationFile(targetTx);
         if (!file) throw new Error(tr('Ledger file not found.', '未找到原账本。'));
         await this.app.vault.process(file, current => {
@@ -676,7 +664,7 @@ export class DataService {
             return lines.join('\n');
         });
         this.fileCache.delete(file.path);
-        await this.updateMonthlyFileVisuals(file);
+        return file;
     }
 
     public getLocationFile(tx: TransactionRecord): TFile | null {

@@ -20,6 +20,19 @@ test('real equal purchases survive; retry ID is idempotent',async()=>{
  await service.appendBatchToMonthlyReport('2026-09',[{...tx,id:'first'}]);const result=await service.parseMonthlyFile(file);
  assert.equal(result.transactions.length,2);assert.equal(result.total,1000);assert.equal(metadata.total_expense,1000);
 });
+test('batch append keeps only the last vault.process attempt',async()=>{
+ const {service,file,contents}=fixture();
+ const vault=service.app.vault,process=vault.process;
+ vault.process=async(target,fn)=>{
+  fn(contents.get(target.path));
+  await process(target,fn);
+ };
+ const record={...tx,id:'retry'};
+ let written;
+ await service.appendBatchToMonthlyReport('2026-09',[record],undefined,async(_,rows)=>{written=Array.from(rows);});
+ assert.deepEqual(written,[ledger.renderTransaction(record)]);
+ assert.equal(contents.get(file.path).trim(),ledger.renderTransaction(record));
+});
 test('blank descriptions survive; edit identifies the second identical legacy row',async()=>{
  const raw='| 2026-09-19 |  | Food | 500.00 | JPY | 1 | 500.00 | Cash |';const {service,file}=fixture(raw+'\n'+raw+'\n');
  const initial=await service.parseMonthlyFile(file);assert.equal(initial.transactions.length,2);
@@ -310,12 +323,114 @@ test('draft rows get IDs from their place in the draft, so entering them in two 
   const rows=L.withDraftIds([{date:'2026-12-01',description:'Cafe',amount:100,currency:'JPY'}],'h'.repeat(64));
   assert.equal(L.sameEntry(rows[0],{id:rows[0].id,date:'2026-12-01',description:'Cafe',amount:80,currency:'JPY'}),true);
  });
- test('a split that cannot write a member\'s share is taken back',()=>{
-  const ds=require('node:fs').readFileSync('src/services/DataService.ts','utf8');
-  const split=ds.slice(ds.indexOf('public async splitTransaction'),ds.indexOf('public async updateTransaction'));
-  assert.match(split,/for \(const record of added\) await this\.deleteTransaction\(record\)/);
-  assert.match(split,/const at = rows\.findIndex\(line => recordId\(line\) === splitId\);\n\s*if \(at >= 0\) rows\[at\] = originalLine;/);
-  assert.match(split,/sourcePath: this\.ledgerPath\(folder, yearMonth\)/);
+ const original={...tx,id:'owner',userId:'a',amount:300,baseAmount:300};
+ const shares=[{userId:'default',amount:100},{userId:'c',amount:100}];
+ function splitFixture(folder='Moved'){
+  const f=fixture(L.renderTransaction(original)+'\n');
+  f.service.settings.users=[{id:'a',folder:'Finance'},{id:'default',folder},{id:'c',folder:'Third'}];
+  return f;
+ }
+ async function splitTotal({service,contents}){
+  let total=0;
+  for(const path of contents.keys())total+=(await service.parseMonthlyFile(service.app.vault.getAbstractFileByPath(path))).total;
+  return total;
+ }
+ test('a split that cannot write a member\'s share is taken back',async()=>{
+  for(const folder of ['Moved','Finance']){
+   const f=splitFixture(folder);
+   const vault=f.service.app.vault,process=vault.process;
+   vault.process=async(file,fn)=>{
+    if(file.path.startsWith('Third/'))throw Error('write failed');
+    await process(file,fn);
+   };
+   await assert.rejects(f.service.splitTransaction(original,shares),/write failed/);
+   assert.equal(await splitTotal(f),300);
+   assert.equal((await f.service.parseMonthlyFile(f.file)).transactions[0].sourceRow,L.renderTransaction(original));
+  }
+ });
+ test('a split rolls back a share written before its report fails',async()=>{
+  const f=splitFixture(),manager=f.service.app.fileManager,update=manager.processFrontMatter;
+  manager.processFrontMatter=async(file,fn)=>{
+   if(file.path.startsWith('Moved/')){
+    assert.equal((await f.service.parseMonthlyFile(file)).total,100);
+    manager.processFrontMatter=update;
+    throw Error('report failed');
+   }
+   await update(file,fn);
+  };
+  await assert.rejects(f.service.splitTransaction(original,shares),/report failed/);
+  assert.equal(await splitTotal(f),300);
+  assert.equal((await f.service.parseMonthlyFile(f.file)).total,300);
+ });
+ test('a failed split preserves a concurrent edit to the original entry',async()=>{
+  const f=splitFixture(),vault=f.service.app.vault,process=vault.process;
+  vault.process=async(file,fn)=>{
+   if(file.path.startsWith('Third/')){
+    await process(f.file,text=>text.replace(/Coffee( \(AA\))?/,'Lunch'));
+    throw Error('write failed');
+   }
+   await process(file,fn);
+  };
+  await assert.rejects(f.service.splitTransaction(original,shares),/write failed/);
+  const owner=await f.service.parseMonthlyFile(f.file);
+  assert.equal(owner.transactions[0].description,'Lunch');
+  assert.equal(owner.total,300);
+  assert.equal(await splitTotal(f),300);
+ });
+ test('a split checks the original again after writing the other shares',async()=>{
+  const f=splitFixture(),vault=f.service.app.vault,process=vault.process;
+  vault.process=async(file,fn)=>{
+   await process(file,fn);
+   if(file.path.startsWith('Moved/'))await process(f.file,text=>text.replace(/Coffee( \(AA\))?/,'Lunch'));
+  };
+  await assert.rejects(f.service.splitTransaction(original,shares));
+  assert.equal((await f.service.parseMonthlyFile(f.file)).transactions[0].description,'Lunch');
+  assert.equal(await splitTotal(f),300);
+ });
+ test('split rollback reports a refresh failure after removing the share',async()=>{
+  const notices=[];
+  const {DataService}=load('src/services/DataService.ts',{TFile,TFolder,Notice:class{constructor(message){notices.push(message);}}});
+  const f=splitFixture(),service=new DataService(f.service.app,f.service.settings);
+  const path=service.ledgerPath('Moved','2026-09');
+  let refreshes=0;
+  service.updateMonthlyFileVisuals=async()=>{
+   throw Error(++refreshes===1?'initial report failed':'rollback report failed');
+  };
+  await assert.rejects(service.splitTransaction(original,shares),/initial report failed/);
+  assert.equal(refreshes,2);
+  assert.equal(await splitTotal(f),300);
+  assert.equal(notices.length,1);
+  assert.ok(notices[0].includes(path));
+  assert.match(notices[0],/report|报表/i);
+  assert.doesNotMatch(notices[0],/remaining share|还留有分账记录/i);
+ });
+ test('split rollback keeps an edited share and flags the ledger for review',async()=>{
+  const notices=[];
+  const {DataService}=load('src/services/DataService.ts',{TFile,TFolder,Notice:class{constructor(message){notices.push(message);}}});
+  const f=splitFixture(),vault=f.service.app.vault,process=vault.process;
+  const service=new DataService(f.service.app,f.service.settings);
+  const path=service.ledgerPath('Moved','2026-09');
+  vault.process=async(file,fn)=>{
+   if(file.path.startsWith('Third/')){
+    await process(vault.getAbstractFileByPath(path),text=>text.replace('Coffee (AA)','Edited'));
+    throw Error('write failed');
+   }
+   await process(file,fn);
+  };
+  await assert.rejects(service.splitTransaction(original,shares),/write failed/);
+  assert.match(f.contents.get(path),/Edited/);
+  assert.ok(notices.some(message=>message.includes(path)));
+ });
+ test('a split in a shared ledger still targets the selected legacy row',async()=>{
+  const row='| 2026-09-19 | Coffee | Food | 300.00 | JPY | 1 | 300.00 | Cash |  ';
+  const f=splitFixture('Finance');
+  f.contents.set(f.file.path,'# Ledger\n| 日期 | 描述 | 分类 | 原始金额 | 币种 | 汇率 | 本币金额 | 支付方式 |\n'+row+'\n'+row+'\n');
+  const before=await f.service.parseMonthlyFile(f.file,'a');
+  await f.service.splitTransaction(before.transactions[1],shares);
+  const after=await f.service.parseMonthlyFile(f.file);
+  assert.equal(after.transactions[0].sourceRow,row);
+  assert.deepEqual(Array.from(after.transactions,t=>t.amount),[300,100,100]);
+  assert.equal(await splitTotal(f),600);
  });
  test('two members set to one folder do not count its ledgers twice',()=>{
   const ds=require('node:fs').readFileSync('src/services/DataService.ts','utf8');

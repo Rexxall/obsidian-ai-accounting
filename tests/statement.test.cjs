@@ -326,3 +326,70 @@ test('ATM Deposit, ATM入金 and 一括支払 follow their sign; one 薪 in a sh
  const wood=plain(readStatement('Date,Description,Amount\n2026-12-01,薪火烤肉,-120.00\n2026-12-02,全家便利店,-15.00\n2026-12-03,咖啡,-30.00\n','CNY'));
  assert.deepEqual(wood.rows.map(r=>r.amount),[120,15,30]);
 });
+
+test('Status marks a refund in a signed Amount column',()=>{
+ const bank=readStatement('Date,Type,Description,Amount,Status\n2026-12-01,Debit,BUS,-25,posted\n2026-12-02,Credit,SHOP,30,refund\n2026-12-03,Credit,PAY,500,posted\n','USD');
+ assert.deepEqual(plain(bank.rows.map(r=>[r.description,r.amount])),[['BUS',25],['SHOP',-30]]);
+ assert.deepEqual(plain(bank.incomeRows.map(r=>[r.description,r.amount])),[['PAY',500]]);
+ assert.equal(bank.income,1);
+ const card=readStatement('Date,Description,Amount,Status\n2026-12-01,BUS,25,posted\n2026-12-02,SHOP,-30,Refund\n','USD');
+ assert.deepEqual(plain(card.rows.map(r=>[r.description,r.amount])),[['BUS',25],['SHOP',-30]]);
+ assert.equal(card.income,0);
+ const posted=readStatement('Date,Type,Description,Amount,Status\n2026-12-01,Expense,SHOP,20,no refund\n','USD');
+ assert.equal(posted.rows[0].amount,20);
+});
+for(const [type,status] of [['Expense','refund'],['Debit','Refunded']]){
+ test(type+' with Status='+status+' refunds a positive Amount',()=>{
+  const s=readStatement('Date,Type,Description,Amount,Status\n2026-12-01,'+type+',SHOP,30,'+status+'\n','USD');
+  assert.deepEqual(plain(s.rows.map(r=>r.amount)),[-30]);
+  assert.equal(s.income,0);
+ });
+}
+test('Income and Expense keep their direction with negative amounts',()=>{
+ const s=readStatement('Date,Type,Description,Amount\n2026-12-01,Expense,BUS,25\n2026-12-02,Income,SALARY,-500\n2026-12-03,EXPENSE,SHOP,-20\n','USD');
+ assert.deepEqual(plain(s.incomeRows.map(r=>[r.description,r.amount])),[['SALARY',500]]);
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['BUS',25],['SHOP',20]]);
+ assert.equal(s.income,1);
+ const merchant=readStatement('Date,Type,Merchant,Amount\n2026-12-01,Expense,BUS,-25\n2026-12-02,Income,REFUND SHOP,30\n','USD');
+ assert.deepEqual(plain(merchant.rows.map(r=>r.amount)),[25,-30]);
+ const returned=readStatement('Date,Type,Description,Amount\n2026-12-01,Expense,BUS,25\n2026-12-02,Expense,REFUND SHOP,-30\n','USD');
+ assert.deepEqual(plain(returned.rows.map(r=>r.amount)),[25,-30]);
+ assert.equal(s.signed,undefined,'no signs to flip when every direction is explicit');
+});
+test('empty Debit and Credit fall back to Type and Amount per row',()=>{
+ const s=readStatement('Date,Type,Description,Amount,Debit,Credit\n2026-12-01,Purchase,BUS,-25,,\n2026-12-02,Direct deposit,PAY,500,,\n2026-12-03,Transfer,SAVINGS,-50,,\n2026-12-04,Credit,SHOP,-99,12,\n2026-12-05,Debit,BONUS,99,,40\n2026-12-06,Expense,EMPTY,,,\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount,r.hint])),[['BUS',25,''],['SAVINGS',50,'转账'],['SHOP',12,'']]);
+ assert.deepEqual(plain(s.incomeRows.map(r=>[r.description,r.amount])),[['PAY',500],['BONUS',40]]);
+ assert.equal(s.skipped,1);
+ assert.equal(s.signed,undefined);
+ const jp=readStatement('取引日,取引区分,摘要,取引金額,出金,入金\n2026-12-01,出金,ATM,-20,,\n','JPY');
+ assert.equal(jp.skipped,1,'keep the existing bank layout outside English Type/Amount/Debit/Credit');
+});
+test('mixed Amount rows learn the sign from populated Debit or Credit',()=>{
+ const header='Date,Type,Description,Amount,Debit,Credit,Status\n';
+ for(const example of ['Purchase,BUS,-25,25,','Deposit,BONUS,40,,40']){
+  const csv=header+'2026-12-01,Deposit,PAY,500,,,posted\n2026-12-02,'+example+',posted\n2026-12-03,Purchase,VOID,25,25,,cancelled\n';
+  const s=readStatement(csv,'USD','',{flip:true});
+  assert.deepEqual(plain(s.incomeRows.map(r=>[r.description,r.amount])).slice(0,1),[['PAY',500]]);
+  assert.equal(s.signed,undefined);
+  assert.equal(s.flipped,undefined);
+ }
+ const card=readStatement(header+'2026-12-01,Purchase,BUS,25,25,,posted\n2026-12-02,Return,SHOP,-30,,,posted\n','USD');
+ assert.deepEqual(plain(card.rows.map(r=>r.amount)),[25,-30]);
+});
+test('mixed Amount rows can flip when column signs are missing or conflict',()=>{
+ const header='Date,Type,Description,Amount,Debit,Credit\n';
+ for(const extra of ['', '2026-12-02,Purchase,BUS,,25,\n2026-12-03,Deposit,BONUS,,,40\n',
+  '2026-12-02,Purchase,BUS,-25,25,\n2026-12-03,Deposit,BONUS,-40,,40\n']){
+  const csv=header+'2026-12-01,Deposit,PAY,500,,\n'+extra;
+  const before=readStatement(csv,'USD');
+  assert.equal(before.signed,true);
+  assert.equal(before.rows[0].amount,500);
+  const after=readStatement(csv,'USD','',{flip:true});
+  assert.equal(after.flipped,true);
+  assert.deepEqual(plain(after.rows.map(r=>r.amount)),extra?[25]:[]);
+  assert.deepEqual(plain(after.incomeRows.map(r=>r.amount)),extra?[500,40]:[500]);
+ }
+ const fixed=readStatement(header+'2026-12-01,Expense,BUS,25,,\n2026-12-02,Deposit,BONUS,,,40\n','USD');
+ assert.equal(fixed.signed,undefined);
+});

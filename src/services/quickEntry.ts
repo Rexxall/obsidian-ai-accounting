@@ -195,8 +195,8 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
                 return free ? `${before}${int}.${dec}` : whole;
             })
         .replace(/(\p{L})((?:US\$|HK\$|NT\$|[$€£₩¥￥])?\d)/gu, (whole, letter: string, num: string, at: number, all: string) =>
-            // 月 in "12月5日" stays; so do the letters of US$, HK$ and NT$.
-            letter === '月' || (num.startsWith('$') && /(?:US|HK|NT)$/i.test(all.slice(Math.max(0, at - 1), at + 1))) ? whole : `${letter} ${num}`)
+            // Keep 月 in "12月5日" and currency prefixes like "us$50", but split "bus$50" at the dollar sign.
+            letter === '月' || (num.startsWith('$') && /(?<![a-z])(?:US|HK|NT)$/i.test(all.slice(Math.max(0, at - 2), at + 1))) ? whole : `${letter} ${num}`)
         // A comma inside "1,540" is a thousands separator, anywhere else it separates words.
         .split(/[\s，、。]+|,(?!\d{3}(?!\d))/).filter(Boolean);
     const yen = ctx.currency === 'CNY' ? 'CNY' : 'JPY';

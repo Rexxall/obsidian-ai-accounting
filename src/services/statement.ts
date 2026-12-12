@@ -242,12 +242,23 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     // A direction cell that says neither way (Card payment, ATM, 振込) leaves the row to its sign, as 0.10.1 read files
     // with such a column. Alipay and WeChat mark moves between your own accounts that way: those stay transfers.
     const wallet = source === 'alipay' || source === 'wechat';
+    // With both layouts in one file, only rows with two blank cells use Type and Amount.
+    const names = header.map(clean);
+    const typeIndex = names.findIndex(name => COLUMNS.direction.map(clean).includes(name));
+    const mixed = source === 'bank' && /^(?:transaction)?type$/.test(names[typeIndex] ?? '')
+        && names[map.amount] === 'amount' && names[map.debit] === 'debit' && names[map.credit] === 'credit';
+    if (mixed) map.direction = typeIndex;
+    const useAmount = (row: string[]) => map.debit === -1 || (mixed && !cell(row, 'debit') && !cell(row, 'credit'));
+    const amountRows = map.debit === -1 ? body : body.filter(useAmount);
     // Under a Type column, a value that names a transfer is one; any other value (Purchase, Direct deposit) follows
     // its sign, as 0.11.0 read it. Alipay's and WeChat's own columns keep "neither way is a transfer".
     // A row with no readable date, or closed or cancelled, is dropped later, so it has no say here.
     const live = (row: string[]) => !SKIP_STATUS.test(cell(row, 'status')) && !!normalizeDate(cell(row, 'date'));
+    const generic = (source === 'generic' || mixed) && names[map.amount] === 'amount';
+    const statusRefund = (row: string[]) => generic && /^refund(?:ed|s)?$/i.test(cell(row, 'status'));
+    const explicit = (row: string[]) => generic && /^(?:income|expense)$/i.test(cell(row, 'direction'));
     // Transfers count here too: a file that writes a transfer out as negative writes money out as negative.
-    const anyNegative = body.filter(live).some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
+    const anyNegative = amountRows.filter(live).some(row => (parseAmount(cell(row, 'amount')) ?? 0) < 0);
     const bySign = (row: string[]) => {
         const dir = cell(row, 'direction');
         if (wallet || NEITHER.test(dir)) return false;
@@ -258,17 +269,31 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         // A transfer between your own accounts never goes to the AI or the ledger as spending, whatever the column is called.
         return !TRANSFER_WORD.test(dir);
     };
-    // The type column a file has beside its Debit and Credit columns (which decide the direction) still names transfers.
-    const typeIndex = header.map(clean).findIndex(name => COLUMNS.direction.map(clean).includes(name));
     // One signed amount column: spending written as negative (bank style) or as positive (card style, negatives are
     // refunds). A card export with one refund must not turn every charge into income, nor a bank file with more
     // deposits than withdrawals turn every deposit into spending. See signOf. Closed or cancelled rows are dropped
     // later, so they do not get a say here.
-    const signedRows = map.amount === -1 || map.debit !== -1 ? [] : (map.direction === -1 ? body : body.filter(bySign)).filter(live);
-    const signed = map.amount !== -1 && map.debit === -1 && (map.direction === -1 || body.some(bySign));
+    const signedRows = map.amount === -1 ? [] : (map.direction === -1 ? amountRows : amountRows.filter(bySign)).filter(live);
+    // Only an unambiguous debit or credit can establish how this file signs Amount.
+    const columnSigns = new Set<boolean>();
+    if (mixed && signedRows.length) {
+        for (const row of body) {
+            if (useAmount(row) || !live(row)) continue;
+            const value = parseAmount(cell(row, 'amount'));
+            const debit = parseAmount(cell(row, 'debit'));
+            const credit = parseAmount(cell(row, 'credit'));
+            if (!value || !!debit === !!credit) continue;
+            columnSigns.add(debit ? value < 0 : value > 0);
+            if (columnSigns.size > 1) break;
+        }
+    }
+    const fromColumns = columnSigns.size === 1 ? { spendingIsNegative: columnSigns.has(true), from: 'labels' as const } : null;
+    const signed = mixed
+        ? !fromColumns && signedRows.some(row => !explicit(row) && !statusRefund(row) && !!parseAmount(cell(row, 'amount')))
+        : map.amount !== -1 && map.debit === -1 && (map.direction === -1 || body.some(row => bySign(row) && !explicit(row)));
     // Rows whose type does say which way show how the file writes spending; in a file with negative amounts only a
     // type that is a plain direction (Debit, Credit, 出金, 入金) counts, not "ATM Deposit" or 一括支払.
-    const labelled = map.direction === -1 ? [] : body.filter(row => live(row) && (anyNegative ? PLAIN_DIRECTION.test(cell(row, 'direction')) : !bySign(row))).flatMap(row => {
+    const labelled = map.direction === -1 ? [] : amountRows.filter(row => live(row) && (anyNegative ? PLAIN_DIRECTION.test(cell(row, 'direction')) : !bySign(row))).flatMap(row => {
         const value = parseAmount(cell(row, 'amount'));
         if (!value) return [];
         const dir = cell(row, 'direction');
@@ -277,10 +302,10 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         return OUT.test(dir) ? [value < 0] : IN.test(dir) ? [value > 0] : [];
     });
     const fromLabels = labelled.length && labelled.every(x => x === labelled[0]) ? { spendingIsNegative: labelled[0]!, from: 'labels' as const } : null;
-    const sign = !signed ? null : fromLabels ?? signOf(
+    const sign = !signed && !mixed ? null : fromColumns ?? fromLabels ?? signOf(
         signedRows.map(row => parseAmount(cell(row, 'amount'))),
         signedRows.map(row => parseAmount(cell(row, 'balance'))),
-        signedRows.map(row => `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
+        signedRows.map(row => statusRefund(row) ? 'refund' : `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
         source === 'card',
         signedRows.map(row => normalizeDate(cell(row, 'date')) ?? '')
     );
@@ -289,7 +314,7 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
 
     const out: Statement = { rows: [], income: 0, incomeRows: [], skipped: 0, source };
     if (signed) out.signed = true;
-    if (sign) out.signFrom = sign.from;
+    if (signed && sign) out.signFrom = sign.from;
     if (flip) out.flipped = true;
     for (const row of body) {
         const date = normalizeDate(cell(row, 'date'));
@@ -297,11 +322,12 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         let amount: number | null;
         let transfer = false;
         let income = false;
-        if (map.direction !== -1 && !bySign(row)) {
+        if (useAmount(row) && map.direction !== -1 && !bySign(row)) {
             const value = parseAmount(cell(row, 'amount'));
             const dir = cell(row, 'direction');
             if (value === null) { out.skipped++; continue; }
-            if (IN.test(dir)) {
+            if (statusRefund(row)) amount = -Math.abs(value);
+            else if (IN.test(dir)) {
                 // A refund shows up as income with the word in the status or item; anything else is income.
                 if (REFUND.test(`${cell(row, 'status')} ${cell(row, 'item')}`)) amount = -Math.abs(value);
                 else { amount = Math.abs(value); income = true; }
@@ -310,7 +336,7 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
                 // WeChat and Alipay mark moves between your own accounts as neither income nor spending.
                 transfer = !OUT.test(dir);
             }
-        } else if (map.debit !== -1) {
+        } else if (!useAmount(row)) {
             const debit = parseAmount(cell(row, 'debit'));
             const credit = parseAmount(cell(row, 'credit'));
             if (typeIndex !== -1 && TRANSFER_WORD.test(row[typeIndex] ?? '')) transfer = true;
@@ -320,8 +346,13 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         } else {
             const value = parseAmount(cell(row, 'amount'));
             if (value === null) { out.skipped++; continue; }
-            if (spendingIsNegative) {
-                if (value > 0 && !REFUND.test(`${cell(row, 'counterparty')} ${cell(row, 'item')}`)) { amount = value; income = true; }
+            const refund = REFUND.test(`${cell(row, 'counterparty')} ${cell(row, 'item')}`);
+            if (statusRefund(row)) amount = -Math.abs(value);
+            else if (explicit(row)) {
+                income = !refund && IN.test(cell(row, 'direction'));
+                amount = refund ? -Math.abs(value) : Math.abs(value);
+            } else if (spendingIsNegative) {
+                if (value > 0 && !refund) { amount = value; income = true; }
                 else amount = -value;
             } else amount = value;
         }

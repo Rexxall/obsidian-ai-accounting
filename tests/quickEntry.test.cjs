@@ -117,3 +117,15 @@ test('final review: hk$ and nt$ in lower case, €12,50, 12,50 euros and 12,50 �
  assert.equal(p('PS5,20 EUR',c).amount,20,'still a name');
  assert.equal(p('2 coffees 12/5,20 EUR',c).amount,20,'still a date');
 });
+
+test('bus$50 and rent$100 keep the whole word and use the dollar amount',()=>{
+ for(const [word,amount] of [['bus',50],['rent',100]]){
+  const e=p(`${word}$${amount}`);
+  assert.deepEqual([e.description,e.amount,e.currency],[word,amount,'USD']);
+  const counted=p(`2 ${word}$${amount}`);
+  assert.deepEqual([counted.amount,counted.currency],[amount,'USD']);
+ }
+ assert.equal(p('bus us$50').description,'bus');
+ assert.equal(p('午饭HK$50').currency,'HKD');
+ assert.equal(p('rent nt$100').currency,'TWD');
+});
