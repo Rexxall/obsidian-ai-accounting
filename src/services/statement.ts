@@ -19,7 +19,7 @@ export interface Statement {
     rows: StatementRow[];
     /** How many income rows there were. */
     income: number;
-    /** The income rows themselves, amounts positive; the import decides whether they are entered. */
+    /** Income is positive, reversals negative. The import decides whether these rows are entered. */
     incomeRows: StatementRow[];
     /** Rows that were closed, failed, or had no date or amount. */
     skipped: number;
@@ -274,6 +274,16 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     // deposits than withdrawals turn every deposit into spending. See signOf. Closed or cancelled rows are dropped
     // later, so they do not get a say here.
     const signedRows = map.amount === -1 ? [] : (map.direction === -1 ? amountRows : amountRows.filter(bySign)).filter(live);
+    // Only unmarked amounts vote on the usual sign for each type. A tie leaves the type unchanged.
+    const typeSigns = new Map<string, number>();
+    if (generic && !japanese && /^(?:transaction)?type$/.test(names[map.direction] ?? '')) {
+        for (const row of signedRows) {
+            if (!explicit(row) || statusRefund(row) || REFUND.test(`${cell(row, 'counterparty')} ${cell(row, 'item')}`)) continue;
+            const type = cell(row, 'direction').toLowerCase();
+            const value = parseAmount(cell(row, 'amount'));
+            if (value) typeSigns.set(type, (typeSigns.get(type) ?? 0) + Math.sign(value));
+        }
+    }
     // Only an unambiguous debit or credit can establish how this file signs Amount.
     const columnSigns = new Set<boolean>();
     if (mixed && signedRows.length) {
@@ -347,7 +357,11 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             const value = parseAmount(cell(row, 'amount'));
             if (value === null) { out.skipped++; continue; }
             const refund = REFUND.test(`${cell(row, 'counterparty')} ${cell(row, 'item')}`);
-            if (statusRefund(row)) amount = -Math.abs(value);
+            const type = cell(row, 'direction').toLowerCase();
+            if (value * (typeSigns.get(type) ?? 0) < 0) {
+                income = type === 'income';
+                amount = -Math.abs(value);
+            } else if (statusRefund(row)) amount = -Math.abs(value);
             else if (explicit(row)) {
                 income = !refund && IN.test(cell(row, 'direction'));
                 amount = refund ? -Math.abs(value) : Math.abs(value);

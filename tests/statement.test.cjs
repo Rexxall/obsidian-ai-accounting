@@ -356,6 +356,52 @@ test('Income and Expense keep their direction with negative amounts',()=>{
  assert.deepEqual(plain(returned.rows.map(r=>r.amount)),[25,-30]);
  assert.equal(s.signed,undefined,'no signs to flip when every direction is explicit');
 });
+test('Expense refunds follow the majority sign, even with a single Income',()=>{
+ const s=readStatement('Date,Type,Description,Amount\n2026-12-01,Expense,BUS,25\n2026-12-02,Income,SALARY,-500\n2026-12-03,EXPENSE,SHOP,-20\n2026-12-04,Expense,CAFE,5\n','USD');
+ assert.deepEqual(plain(s.incomeRows.map(r=>[r.description,r.amount])),[['SALARY',500]]);
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['BUS',25],['SHOP',-20],['CAFE',5]]);
+ assert.equal(s.income,1);
+});
+test('Status refunds do not vote on the Expense sign',()=>{
+ const s=readStatement('Date,Type,Description,Amount,Status\n'+
+  '2026-12-01,Expense,BUS,25,posted\n'+
+  '2026-12-02,Expense,SHOP,-20,refund\n'+
+  '2026-12-03,Expense,C,-5,refund\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['BUS',25],['SHOP',-20],['C',-5]]);
+});
+test('Refund descriptions do not vote on the Expense sign',()=>{
+ const s=readStatement('Date,Type,Description,Amount\n'+
+  '2026-12-01,Expense,BUS,25\n'+
+  '2026-12-02,Expense,REFUND SHOP,-20\n'+
+  '2026-12-03,Expense,REFUND C,-5\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount])),[['BUS',25],['REFUND SHOP',-20],['REFUND C',-5]]);
+});
+test('Income reversals stay in income for either majority sign',()=>{
+ for(const sign of [1,-1]){
+  const s=readStatement('Date,Type,Description,Amount,Status\n'+
+   '2026-12-01,Income,ADJUSTMENT,'+(-500*sign)+',posted\n'+
+   '2026-12-02,Income,PAY,'+(30*sign)+',posted\n'+
+   '2026-12-03,income,BONUS,'+(20*sign)+',posted\n'+
+   '2026-12-04,Income,VOID,'+(-10*sign)+',cancelled\n','USD');
+  assert.deepEqual(plain(s.incomeRows.map(r=>r.amount)),[-500,30,20]);
+  assert.equal(s.income,3);
+  assert.equal(s.rows.length,0);
+ }
+});
+test('Expense and Income use independent signs and keep ties unchanged',()=>{
+ const csv='Date,Type,Description,Amount\n2026-12-01,Expense,BUS,25\n2026-12-02,Expense,SHOP,-20\n2026-12-03,Income,PAY,30\n2026-12-04,Income,ADJUSTMENT,-10\n';
+ const tied=readStatement(csv,'USD');
+ assert.deepEqual(plain(tied.rows.map(r=>r.amount)),[25,20]);
+ assert.deepEqual(plain(tied.incomeRows.map(r=>r.amount)),[30,10]);
+ const s=readStatement(csv+'2026-12-05,Expense,CAFE,-5\n2026-12-06,Income,BONUS,10\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>r.amount)),[-25,20,5]);
+ assert.deepEqual(plain(s.incomeRows.map(r=>r.amount)),[30,-10,10]);
+});
+test('A reversed Income marked refund stays in income',()=>{
+ const s=readStatement('Date,Type,Description,Amount,Status\n2026-12-01,Income,PAY,100,posted\n2026-12-02,Income,BONUS,20,posted\n2026-12-03,Income,SHOP,-10,refund\n','USD');
+ assert.deepEqual(plain(s.incomeRows.map(r=>r.amount)),[100,20,-10]);
+ assert.equal(s.rows.length,0);
+});
 test('empty Debit and Credit fall back to Type and Amount per row',()=>{
  const s=readStatement('Date,Type,Description,Amount,Debit,Credit\n2026-12-01,Purchase,BUS,-25,,\n2026-12-02,Direct deposit,PAY,500,,\n2026-12-03,Transfer,SAVINGS,-50,,\n2026-12-04,Credit,SHOP,-99,12,\n2026-12-05,Debit,BONUS,99,,40\n2026-12-06,Expense,EMPTY,,,\n','USD');
  assert.deepEqual(plain(s.rows.map(r=>[r.description,r.amount,r.hint])),[['BUS',25,''],['SAVINGS',50,'转账'],['SHOP',12,'']]);
