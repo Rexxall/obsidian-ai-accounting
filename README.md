@@ -85,7 +85,7 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 
 - <b>Month in review</b>. In month view, the Charts tab puts the month against the one before under the period total (the same number of days while the month is running), with the three categories that moved most, the three largest entries and, with a whole-month budget, what is left per remaining day.
 - Ledger grouped by day, search and filters, edit and delete (delete asks twice), rename a category across the ledger, CSV export, optional copy to daily notes. In a narrow pane or on a phone, tap a row to edit it.
-- **Monthly budgets** per category, with bars on the ledger page: orange from 80%, red when over.
+- **Monthly budgets** per category, with bars on the ledger page: orange from 80%, red when over. Set them in *Settings → Monthly budget*, one line per budget with the amount last, using the top-level category as your ledger writes it, such as `餐饮 40000`. A line named `Total` (or `总计`, `合计`) sets the budget for the whole month: `Total 150000`.
 - <b>Ledger view for Bases</b>. In a base of monthly ledgers (or any notes with an amount), switch the view to *Ledger*: the total, the average and one bar per note in your report currency, with a subtotal for each group when the base is grouped, for example by member folder. Monthly ledgers are picked up by their `total_expense`. With Bases turned off nothing changes.
 - **Recurring expenses** such as rent: set once, add each month through the review dialog, never twice in one month.
 
