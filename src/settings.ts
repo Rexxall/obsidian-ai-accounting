@@ -228,7 +228,7 @@ export class AccountingSettingTab extends PluginSettingTab {
 				type: 'group',
 				heading: tr('Monthly budget', '月度预算'),
 				items: [
-					{ name: tr('Budget', '预算'), desc: tr('One "category amount" per line; "总计" for the month.', '每行“分类 金额”，“总计”设整月。'), aliases: ['budget'], control: { type: 'textarea', key: 'budgetText', placeholder: '总计 150000\n餐饮 40000\n交通 12000' } }
+					{ name: tr('Budget', '预算'), desc: tr('One "category amount" per line; "Total" for the month.', '每行“分类 金额”，“总计”设整月。'), aliases: ['budget'], control: { type: 'textarea', key: 'budgetText', placeholder: tr('Total 150000\n餐饮 40000\n交通 12000', '总计 150000\n餐饮 40000\n交通 12000') } }
 				]
 			},
 			{

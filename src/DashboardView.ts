@@ -1066,7 +1066,7 @@ export class DashboardView extends ItemView {
     }
 
     private exportData(stats: MonthlyStats) {
-        const header = [tr('Date', '日期'), tr('Description', '描述'), tr('Category', '分类'), tr('Amount', '金额'), '币种', '汇率', '基准金额', tr('Payment method', '支付方式')];
+        const header = [tr('Date', '日期'), tr('Description', '描述'), tr('Category', '分类'), tr('Amount', '金额'), tr('Currency', '币种'), tr('Rate', '汇率'), tr('Base amount', '基准金额'), tr('Payment method', '支付方式')];
         const rows = stats.transactions.map(t => [t.date, t.description, t.category, t.amount.toFixed(2), t.currency, (t.rate || 1).toString(), t.baseAmount.toFixed(2), t.paymentMethod || '未分类']);
         const csv = [header.join(','), ...rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
