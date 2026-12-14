@@ -22,15 +22,23 @@
 
 **需要** Obsidian <!-- DOCS-SYNC:START min -->1.13<!-- DOCS-SYNC:END --> 或更高，电脑和手机都能用。**花费** 插件免费；识别小票用你自己的密钥或本地模型。界面支持中英双语，Obsidian 设为其他语言时显示英文。
 
-遇到问题？[复制一段排查提示词](docs/troubleshooting.zh-CN.md) 给你的 AI 助手。
+## 其余内容
 
-## 让你的 AI agent 调用
+<details>
+<summary><b>让你的 AI agent 调用</b></summary>
 
 [`skills/ai-accounting/`](skills/ai-accounting/) 是给 agent 使用本插件的说明。
 把整个文件夹复制到 Claude Code 的 `~/.claude/skills/` 或 Codex 的 `~/.codex/skills/`。
 在 Obsidian 桌面版的「设置 → 常规」中启用「命令行界面」。
 
-## 其余内容
+</details>
+
+<details>
+<summary><b>遇到问题？</b></summary>
+
+遇到问题？[复制一段排查提示词](docs/troubleshooting.zh-CN.md) 给你的 AI 助手。
+
+</details>
 
 <details>
 <summary><b>第一次使用的完整步骤</b></summary>

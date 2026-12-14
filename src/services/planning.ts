@@ -1,5 +1,6 @@
 /** Monthly budgets and recurring expenses. Pure functions, so they can be tested without Obsidian. */
 import { spent } from './ledger';
+import { tr } from '../i18n';
 
 
 export interface RecurringExpense {
@@ -65,7 +66,7 @@ export function budgetUsage(transactions: { date: string; category: string; base
     const rows = Object.entries(budgets.categories)
         .map(([category, limit]) => ({ category, limit, spent: byCategory[category] || 0, ratio: (byCategory[category] || 0) / limit }))
         .sort((a, b) => b.ratio - a.ratio);
-    const total = budgets.total ? { category: '总计', limit: budgets.total, spent: all, ratio: all / budgets.total } : null;
+    const total = budgets.total ? { category: tr('Total', '总计'), limit: budgets.total, spent: all, ratio: all / budgets.total } : null;
     return { rows, total };
 }
 

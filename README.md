@@ -22,15 +22,23 @@ No AI yet? Click **Add** to record by hand, or **Load samples** on the empty led
 
 **Needs** Obsidian <!-- DOCS-SYNC:START min -->1.13<!-- DOCS-SYNC:END --> or later, desktop or mobile. **Costs** nothing for the plugin; reading receipts uses your own key or a local model. The interface is English or Chinese; other Obsidian languages use English.
 
-Something not working? [Copy a fix-it prompt](docs/troubleshooting.md) for your AI assistant.
+## Everything else
 
-## Use it from your AI agent
+<details>
+<summary><b>Use it from your AI agent</b></summary>
 
 [`skills/ai-accounting/`](skills/ai-accounting/) contains instructions for using this plugin from an agent.
 Copy the whole folder into `~/.claude/skills/` for Claude Code or `~/.codex/skills/` for Codex.
 In Obsidian desktop, enable **Settings → General → Command line interface**.
 
-## Everything else
+</details>
+
+<details>
+<summary><b>Something not working?</b></summary>
+
+Something not working? [Copy a fix-it prompt](docs/troubleshooting.md) for your AI assistant.
+
+</details>
 
 <details>
 <summary><b>First run, step by step</b></summary>

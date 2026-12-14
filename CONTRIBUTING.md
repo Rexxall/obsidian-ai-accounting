@@ -1,5 +1,7 @@
 # Contributing
 
+Using a coding agent? Point it at [AGENTS.md](AGENTS.md) too: it lists the rules a change must keep.
+
 ```bash
 npm ci
 npm run build   # styles.css from styles/, type-check, then src/ -> main.js

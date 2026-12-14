@@ -10,6 +10,12 @@ test('budget usage counts only this month and the primary category',()=>{
  assert.equal(u.rows[0].category,'餐饮');assert.equal(u.rows[0].spent,45000);assert.ok(u.rows[0].ratio>1);
  assert.equal(u.total.spent,46000);
 });
+test('budget total row follows the interface language',()=>{
+ const budgets='总计 100000\n餐饮 40000';
+ assert.equal(P.budgetUsage([],'2026-10',P.parseBudgets(budgets)).total.category,'总计');
+ const En=require('./load.cjs').load('src/services/planning.ts',{getLanguage:()=>'en'});
+ assert.equal(En.budgetUsage([],'2026-10',En.parseBudgets(budgets)).total.category,'Total');
+});
 test('recurring: clamped day, stable ID per month, skipped when already in the ledger',()=>{
  const rent={id:'rent',description:'房租',category:'住房',amount:65000,currency:'JPY',paymentMethod:'',day:31,enabled:true};
  const off={...rent,id:'gym',enabled:false};
