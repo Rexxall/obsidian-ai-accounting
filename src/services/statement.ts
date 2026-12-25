@@ -226,6 +226,23 @@ export function signOf(amounts: (number | null)[], balances: (number | null)[], 
 // Interest is left out: "LOAN INTEREST" is paid, not received.
 const MONEY_IN = /退款|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])|給料|給与|賞与|工资|薪资|薪水|salary|payroll|paycheck/i;
 
+/** A bank's own type for money going out: "Payroll service fee" bought as a Purchase is not pay. */
+const SPENDING_TYPE = /purchase|payment|fee|charge|withdrawal|debit/i;
+
+/** For expense and income rows, whether the balance moved with the amount's sign (true), against it (false) or unclear. */
+function balanceByType(rows: { type: string; amount: number | null; balance: number | null; date: string }[]): Partial<Record<string, boolean>> {
+    const dates = rows.map(row => row.date).filter(Boolean);
+    const first = dates[0] ?? '', last = dates[dates.length - 1] ?? '';
+    const votes = new Map<string, Set<boolean>>();
+    if (first !== last) for (const [i, row] of rows.entries()) {
+        const before = rows[first < last ? i - 1 : i + 1]?.balance;
+        if (before == null || row.balance === null || !row.amount || !row.type) continue;
+        const move = row.balance - before;
+        if (same(move, row.amount) || same(move, -row.amount)) votes.set(row.type, (votes.get(row.type) ?? new Set()).add(same(move, row.amount)));
+    }
+    return Object.fromEntries([...votes].filter(([, seen]) => seen.size === 1).map(([type, seen]) => [type, seen.has(true)]));
+}
+
 const SKIP_STATUS = /关闭|失败|取消|撤销|closed|failed|cancel/i;
 const REFUND = /退款|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])/i;
 
@@ -316,21 +333,24 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         return OUT.test(dir) ? [value < 0] : IN.test(dir) ? [value > 0] : [];
     });
     const fromLabels = labelled.length && labelled.every(x => x === labelled[0]) ? { spendingIsNegative: labelled[0]!, from: 'labels' as const } : null;
-    const sign = !signed && !mixed && !(typeSigns.size && map.balance !== -1) ? null : fromColumns ?? fromLabels ?? signOf(
+    const sign = !signed && !mixed ? null : fromColumns ?? fromLabels ?? signOf(
         signedRows.map(row => parseAmount(cell(row, 'amount'))),
         signedRows.map(row => parseAmount(cell(row, 'balance'))),
         signedRows.map(row => statusRefund(row) ? 'refund' : `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
         source === 'card',
         signedRows.map(row => normalizeDate(cell(row, 'date')) ?? '')
     );
-    // A matching debit or credit, or the balance moving with Amount, outweighs a count of reversals.
-    const direction = fromColumns ?? (sign?.from === 'balance' ? sign : null);
-    if (direction) {
-        const expense = direction.spendingIsNegative ? -1 : 1;
-        if (typeSigns.has('expense')) typeSigns.set('expense', expense);
-        if (typeSigns.has('income')) typeSigns.set('income', -expense);
-    }
-    const uncertain = mixed && !direction && !fromLabels;
+    // A matching debit or credit outweighs a count of reversals. So does the balance, but only for the type whose own
+    // rows moved it: a file can write spending without a minus while its income reversals carry one.
+    const followsAmount = fromColumns ? { expense: fromColumns.spendingIsNegative, income: fromColumns.spendingIsNegative }
+        : typeSigns.size && map.balance !== -1 ? balanceByType(signedRows.map(row => ({
+            type: explicit(row) && !statusRefund(row) ? cell(row, 'direction').toLowerCase() : '',
+            amount: parseAmount(cell(row, 'amount')), balance: parseAmount(cell(row, 'balance')), date: normalizeDate(cell(row, 'date')) ?? ''
+        }))) : {};
+    if (typeSigns.has('expense') && followsAmount.expense !== undefined) typeSigns.set('expense', followsAmount.expense ? -1 : 1);
+    if (typeSigns.has('income') && followsAmount.income !== undefined) typeSigns.set('income', followsAmount.income ? 1 : -1);
+    // A few labelled rows say nothing sure about the others in a mixed file, so those stay on the device.
+    const uncertain = mixed && !fromColumns && sign?.from !== 'balance';
     const flip = signed && !!options.flip;
     const spendingIsNegative = (sign?.spendingIsNegative ?? false) !== flip;
 
@@ -381,7 +401,7 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             else if (explicit(row)) {
                 income = !refund && IN.test(cell(row, 'direction'));
                 amount = refund ? -Math.abs(value) : Math.abs(value);
-            } else if (localOnly && (/^direct\s+deposit$/.test(type) || MONEY_IN.test(text))) {
+            } else if (localOnly && (/^direct\s+deposit$/.test(type) || MONEY_IN.test(text) && !SPENDING_TYPE.test(type))) {
                 income = true;
                 amount = Math.abs(value);
             } else if (spendingIsNegative) {

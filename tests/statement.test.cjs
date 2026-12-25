@@ -450,3 +450,18 @@ test('Populated Debit columns outweigh the fallback Expense sign',()=>{
  assert.deepEqual(plain(s.rows.map(r=>r.amount)),[25,5,-20]);
  assert.equal(s.rows.reduce((sum,r)=>sum+r.amount,0),10);
 });
+test('A balance that follows Income never turns a plain Expense into a refund',()=>{
+ const s=readStatement('Date,Type,Description,Amount,Balance\n2026-12-02,Income,Pay,500,1500\n2026-12-03,Income,Bonus,100,1600\n2026-12-04,Income,Correction,-10,1590\n2026-12-05,Expense,Fare,12,1578','USD');
+ assert.deepEqual(plain(s.rows.map(r=>r.amount)),[12]);
+ assert.deepEqual(plain(s.incomeRows.map(r=>r.amount)),[500,100,-10]);
+});
+test('One labelled Expense does not send pay to the AI, and a purchase about payroll is spending',()=>{
+ const header='Date,Type,Description,Amount,Debit,Credit\n';
+ const pay=readStatement(header+'2026-12-01,Direct deposit,ACME payroll,500,,\n2026-12-02,Expense,Food,25,,\n2026-12-03,Purchase,Fare,,5,\n','USD');
+ const row=[...pay.rows,...pay.incomeRows].find(r=>r.description==='ACME payroll');
+ assert.equal(row.localOnly,true);
+ assert.deepEqual(plain(pay.incomeRows.map(r=>r.amount)),[500]);
+ const fee=readStatement(header+'2026-12-01,Purchase,Payroll service fee,25,,\n2026-12-02,Purchase,Food,,5,\n','USD');
+ assert.deepEqual(plain(fee.rows.map(r=>r.amount)),[25,5]);
+ assert.equal(fee.income,0);
+});
