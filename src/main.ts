@@ -51,7 +51,7 @@ export default class AccountingPlugin extends Plugin {
 		this.fxService = new FXService(this.app, this.manifest.dir!);
 		this.ai = createAiClient(this.app.secretStorage, this.settings.modelCache);
 		this.aiService = new AIService(this.settings, this.ai);
-		this.dataService = new DataService(this.app, this.settings);
+		this.dataService = new DataService(this.app, this.settings, this.fxService);
 
 
 		this.registerView(
@@ -195,9 +195,33 @@ export default class AccountingPlugin extends Plugin {
 		});
 	}
 
-	/** Makes sure every currency and date has a rate, asking for the ones that cannot be fetched. False when cancelled. */
-	async ensureRates(rows: { currency: string; date: string }[]): Promise<boolean> {
+	/**
+	 * Makes sure every currency and date has a rate, asking for the ones that cannot be fetched. False when cancelled.
+	 * With the members the rows go to, also into the currency of each ledger that keeps an earlier report currency.
+	 */
+	async ensureRates(rows: { currency: string; date: string }[], userIds: (string | undefined)[] = []): Promise<boolean> {
+		const targets = new Map([[this.settings.baseCurrency, rows]]);
+		for (const userId of userIds) for (const month of new Set(rows.map(row => row.date.slice(0, 7)))) {
+			const own = await this.dataService.currencyOfMonth(month, userId);
+			if (own !== this.settings.baseCurrency) targets.set(own, [...targets.get(own) ?? [], ...rows.filter(row => row.date.startsWith(month))]);
+		}
+		for (const [target, needed] of targets) if (!(await this.ensureRatesInto(target, needed))) return false;
+		return true;
+	}
+
+	/** One typed rate for each currency that has none, used for every listed entry without a rate. */
+	async enterMissingRates(rows: { noRate?: string; date: string }[]): Promise<void> {
 		const base = this.settings.baseCurrency;
+		const dates = new Map<string, Set<string>>();
+		for (const row of rows) if (row.noRate) dates.set(row.noRate, (dates.get(row.noRate) ?? new Set()).add(row.date));
+		const missing = [...dates].map(([currency, days]) => ({ currency, date: [...days].sort().pop() ?? '', hint: this.fxService.lastKnownRate(currency, base) }));
+		const rates = missing.length ? await new ManualRateModal(this.app, missing, base).ask() : null;
+		if (!rates) return;
+		for (const [i, { currency }] of missing.entries()) for (const date of dates.get(currency) ?? []) await this.fxService.setManualRate(currency, base, date, rates[i] ?? 0);
+		this.refreshDashboards();
+	}
+
+	private async ensureRatesInto(base: string, rows: { currency: string; date: string }[]): Promise<boolean> {
 		const missing: MissingRate[] = [];
 		const seen = new Set<string>();
 		for (const row of rows) {
@@ -221,7 +245,7 @@ export default class AccountingPlugin extends Plugin {
 	 * Null when the user cancels entering a missing exchange rate; nothing is written then.
 	 */
 	async saveTransactions(rows: TransactionData[], userId: string, idFor: (row: TransactionData, index: number) => string): Promise<string[] | null> {
-		if (!(await this.ensureRates(rows))) return null;
+		if (!(await this.ensureRates(rows, [userId]))) return null;
 		const batches: Record<string, TransactionRecord[]> = {};
 		const dailyMap: Record<string, TransactionRecord[]> = {};
 		for (const [index, data] of rows.entries()) {

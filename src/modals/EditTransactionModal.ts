@@ -87,7 +87,7 @@ export class EditTransactionModal extends Modal {
         saveBtn.onclick = async () => {
             if (amount === null) return;
             try {
-            if (date !== this.tx.date && !(await this.plugin.ensureRates([{ currency: this.tx.currency, date }]))) return;
+            if (date !== this.tx.date && !(await this.plugin.ensureRates([{ currency: this.tx.currency, date }], [this.tx.userId]))) return;
             const rate = date === this.tx.date ? this.tx.rate : await this.plugin.fxService.getExchangeRate(this.tx.currency, this.plugin.settings.baseCurrency, date);
             const newTx: TransactionRecord = {
                 ...this.tx,

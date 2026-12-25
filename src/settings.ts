@@ -127,6 +127,7 @@ function writePath(root: object, path: string, value: unknown) {
 	if (last && target && typeof target === 'object') (target as Record<string, unknown>)[last] = value;
 }
 
+const CURRENCY = /^[A-Z]{3}$/;
 const text = (value: unknown) => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
 
 const KIT_CLS = 'ap ap-settings';
@@ -182,7 +183,7 @@ export class AccountingSettingTab extends PluginSettingTab {
 				type: 'group',
 				heading: tr('Currency', '币种'),
 				items: [
-					{ name: tr('Report currency', '报表币种'), desc: tr('Reports and budgets use it.', '报表和预算都用它。'), control: { type: 'text', key: 'baseCurrency', placeholder: DEFAULT_SETTINGS.baseCurrency } },
+					{ name: tr('Report currency', '报表币种'), desc: tr('Reports and budgets use it. After a change, earlier entries are converted at their day\'s rate; budget amounts stay as written.', '报表和预算都用它。改了以后，以前的账按当天汇率换算，预算数字不变。'), control: { type: 'text', key: 'baseCurrency', validate: (value: string) => CURRENCY.test(value.trim().toUpperCase()) ? undefined : tr('Use a three-letter currency code, such as JPY or CNY.', '请使用三位币种代码，例如 JPY、CNY。'), placeholder: DEFAULT_SETTINGS.baseCurrency } },
 					{ name: tr('Default input currency', '默认输入币种'), desc: tr('When an entry names none.', '录入没写币种时用它。'), control: { type: 'text', key: 'defaultInputCurrency', placeholder: DEFAULT_SETTINGS.defaultInputCurrency } },
 				]
 			},
@@ -335,7 +336,11 @@ export class AccountingSettingTab extends PluginSettingTab {
 		const s = this.plugin.settings;
 		const field = key.split('.').pop() ?? key;
 		let next: unknown = value;
-		if (field === 'baseCurrency' || field === 'defaultInputCurrency' || field === 'currency') next = text(value).trim().toUpperCase();
+		if (field === 'baseCurrency' || field === 'defaultInputCurrency' || field === 'currency') {
+			next = text(value).trim().toUpperCase();
+			// Half-typed codes ("JP") never become the currency every report is converted to.
+			if (field === 'baseCurrency' && !CURRENCY.test(next as string)) return;
+		}
 		else if (field === 'amount') {
 			const amount = readAmountInput(text(value));
 			if (amount === null || amount < 0) return;
@@ -345,7 +350,7 @@ export class AccountingSettingTab extends PluginSettingTab {
 		else if (typeof value === 'string' && field !== 'budgetText' && field !== 'name') next = value.trim();
 		writePath(s, key, next);
 		await this.plugin.saveSettings();
-		if (field === 'budgetText' || field === 'serifNumbers' || field === 'oneLineEntry') this.plugin.refreshDashboards();
+		if (field === 'baseCurrency' || field === 'budgetText' || field === 'serifNumbers' || field === 'oneLineEntry') this.plugin.refreshDashboards();
 		// Names and summaries show on list entries.
 		if (['name', 'description', 'amount', 'day', 'currency', 'enabled', 'folder'].includes(field)) this.update();
 	}

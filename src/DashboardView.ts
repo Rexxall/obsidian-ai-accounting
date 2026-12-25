@@ -56,6 +56,8 @@ export class DashboardView extends ItemView {
     dataService: DataService;
     allStats: MonthlyStats[] = [];
     displayCurrency: string;
+    /** The report currency when the ledger was last read. */
+    private reportCurrency: string;
 
     // Unified State
     currentDate: Date = new Date();
@@ -93,8 +95,8 @@ export class DashboardView extends ItemView {
     constructor(leaf: WorkspaceLeaf, plugin: AccountingPlugin) {
         super(leaf);
         this.plugin = plugin;
-        this.dataService = new DataService(this.app, this.plugin.settings);
-        this.displayCurrency = this.plugin.settings.baseCurrency;
+        this.dataService = new DataService(this.app, this.plugin.settings, this.plugin.fxService);
+        this.displayCurrency = this.reportCurrency = this.plugin.settings.baseCurrency;
     }
 
     getViewType() {
@@ -140,6 +142,10 @@ export class DashboardView extends ItemView {
     private loaded = false;
 
     async refreshData() {
+        // A page showing the report currency follows it when it changes in settings.
+        const report = this.plugin.settings.baseCurrency;
+        if (this.displayCurrency === this.reportCurrency) this.displayCurrency = report;
+        this.reportCurrency = report;
         this.allStats = await this.dataService.getAllData();
         this.loaded = true;
     }
@@ -434,6 +440,12 @@ export class DashboardView extends ItemView {
                 row.createEl('button', { text: tr('Review', '核对'), cls: 'mod-cta' }).onclick = () => void this.plugin.reviewDraft(draft);
             }
         }
+        const noRate = this.allStats.flatMap(s => s.transactions).filter(t => t.noRate);
+        if (noRate.length > 0) {
+            const box = container.createDiv({ cls: 'ap-notice aa-demo-banner' });
+            box.createSpan({ cls: 'ap-grow', text: tr(`${noRate.length} earlier entries in ${[...new Set(noRate.map(t => t.noRate))].join(', ')} have no rate to ${this.plugin.settings.baseCurrency} and are left out of the totals.`, `以前的 ${noRate.length} 笔（${[...new Set(noRate.map(t => t.noRate))].join('、')}）没有换成 ${this.plugin.settings.baseCurrency} 的汇率，没算进合计。`) });
+            box.createEl('button', { text: tr('Enter rate', '填汇率') }).onclick = () => void this.plugin.enterMissingRates(noRate);
+        }
         const demo = this.allStats.flatMap(s => s.transactions).filter(t => t.id?.startsWith(DEMO_PREFIX));
         if (demo.length > 0) {
             const box = container.createDiv({ cls: 'ap-notice is-accent aa-demo-banner' });
@@ -656,12 +668,11 @@ export class DashboardView extends ItemView {
                 return;
             }
             const yearMonth = `${date.slice(0, 4)}-${date.slice(5, 7)}`;
-            const fx = await this.rateFor(amount, currency, date);
-            if (!fx) return;
-            const { baseAmount, rate } = fx;
-
             const isSplit = kind === 'expense' && splitCheckbox.checked;
             const users = this.plugin.settings.users;
+            const fx = await this.rateFor(amount, currency, date, isSplit && users.length > 0 ? users.map(u => u.id) : [this.entryUserId()]);
+            if (!fx) return;
+            const { baseAmount, rate } = fx;
 
             if (isSplit && users.length > 0) {
                 const splitAmount = amount / users.length;
@@ -795,7 +806,7 @@ export class DashboardView extends ItemView {
         if (entry.amount === null) return;
         input.disabled = true;
         const amount = entry.kind === 'refund' ? -entry.amount : entry.amount;
-        const fx = await this.rateFor(amount, entry.currency, entry.date);
+        const fx = await this.rateFor(amount, entry.currency, entry.date, [this.entryUserId()]);
         if (!fx) { input.disabled = false; return; }
         const userId = this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser;
         try {
@@ -1045,9 +1056,14 @@ export class DashboardView extends ItemView {
         }
     }
 
+    /** The member a new entry goes to: the one shown, or the current one while all are shown. */
+    private entryUserId(): string {
+        return this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser;
+    }
+
     /** Amount in the report currency and the rate used, or null when no rate was fetched or entered. */
-    private async rateFor(amount: number, currency: string, date: string): Promise<{ baseAmount: number, rate: number } | null> {
-        if (!(await this.plugin.ensureRates([{ currency, date }]))) return null;
+    private async rateFor(amount: number, currency: string, date: string, userIds: string[]): Promise<{ baseAmount: number, rate: number } | null> {
+        if (!(await this.plugin.ensureRates([{ currency, date }], userIds))) return null;
         try {
             const rate = await this.plugin.fxService.getExchangeRate(currency, this.plugin.settings.baseCurrency, date);
             return { baseAmount: amount * rate, rate };
@@ -1071,7 +1087,7 @@ export class DashboardView extends ItemView {
 
     private exportData(stats: MonthlyStats) {
         const header = [tr('Date', '日期'), tr('Description', '描述'), tr('Category', '分类'), tr('Amount', '金额'), tr('Currency', '币种'), tr('Rate', '汇率'), tr('Base amount', '基准金额'), tr('Payment method', '支付方式')];
-        const rows = stats.transactions.map(t => [t.date, t.description, t.category, t.amount.toFixed(2), t.currency, (t.rate || 1).toString(), t.baseAmount.toFixed(2), t.paymentMethod || '未分类']);
+        const rows = stats.transactions.map(t => [t.date, t.description, t.category, t.amount.toFixed(2), t.currency, t.noRate ? '' : (t.rate || 1).toString(), t.noRate ? '' : t.baseAmount.toFixed(2), t.paymentMethod || '未分类']);
         const csv = [header.join(','), ...rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
@@ -1333,6 +1349,7 @@ export class DashboardView extends ItemView {
                     for (const tx of targetTransactions) {
                         // Without a selection this is the period's spending; a selection adds up what was picked.
                         if (!isSelecting && !isSpending(tx)) continue;
+                        if (tx.noRate && this.displayCurrency !== tx.currency) continue;
                         let displayAmt = tx.amount;
                         if (this.displayCurrency !== tx.currency) {
                             if (this.displayCurrency === this.plugin.settings.baseCurrency) {
@@ -1538,7 +1555,8 @@ export class DashboardView extends ItemView {
                     let displayAmt = tx.amount;
                     let displayCur = tx.currency;
 
-                    if (this.displayCurrency !== tx.currency) {
+                    // Without a rate the row keeps its own currency.
+                    if (this.displayCurrency !== tx.currency && !tx.noRate) {
                         if (this.displayCurrency === this.plugin.settings.baseCurrency) {
                             displayAmt = tx.baseAmount;
                             displayCur = this.plugin.settings.baseCurrency;
@@ -1767,7 +1785,7 @@ export class DashboardView extends ItemView {
                     // The row has no currency field: the amount is in the currency the page shows, as in 0.10.1.
                     const currency = this.displayCurrency;
 
-                    const fx = await this.rateFor(amount, currency, date);
+                    const fx = await this.rateFor(amount, currency, date, [this.entryUserId()]);
                     if (!fx) return;
                     const { baseAmount, rate } = fx;
                     const yearMonth = date.slice(0, 7);

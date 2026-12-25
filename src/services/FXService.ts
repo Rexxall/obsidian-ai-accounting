@@ -106,6 +106,19 @@ export class FXService {
         }
     }
 
+    /** Pairs and dates that could not be fetched, and when that was. */
+    private misses: Map<string, number> = new Map();
+
+    /** A rate for reading older ledgers: one that could not be fetched is not asked for again for five minutes. */
+    async rateForReading(from: string, to: string, date: string): Promise<number | null> {
+        await this.ready;
+        const key = `${from}_${to}_${date}`;
+        if (!this.cache.has(key) && Date.now() - (this.misses.get(key) ?? 0) < 1000 * 60 * 5) return null;
+        const rate = await this.tryExchangeRate(from, to, date);
+        if (rate === null) this.misses.set(key, Date.now());
+        return rate;
+    }
+
     /** The most recently fetched or entered rate for this pair, on any date. */
     lastKnownRate(from: string, to: string): { rate: number; date: string } | null {
         let best: { rate: number; date: string; timestamp: number } | null = null;

@@ -4,6 +4,8 @@ import { tr } from '../i18n';
 import { AccountingSettings } from '../settings';
 import { defaultLedgerNames, monthOf, monthPath } from './ledgerFiles';
 import { withCssClass } from './noteClass';
+import { ledgerCurrency, rowCurrency } from './ledgerCurrency';
+import type { FXService } from './FXService';
 
 export interface TransactionRecord {
     id?: string;
@@ -17,6 +19,8 @@ export interface TransactionRecord {
     currency: string;
     rate: number;
     baseAmount: number;
+    /** Set when the row is in this other currency and there is no rate for its day: it is listed but counts as 0. */
+    noRate?: string;
     paymentMethod?: string;
     userId?: string;
 }
@@ -36,9 +40,55 @@ export interface MonthlyStats {
 }
 
 export class DataService {
-    private fileCache: Map<string, { mtime: number, data: MonthlyStats }> = new Map();
+    private fileCache: Map<string, { mtime: number, currency: string, data: MonthlyStats }> = new Map();
 
-    constructor(private app: App, private settings: AccountingSettings) { }
+    constructor(private app: App, private settings: AccountingSettings, private fx?: FXService) { }
+
+    /** The currency the ledger of a member's month is kept in: the report currency for a month not started yet. */
+    async currencyOfMonth(yearMonth: string, userId?: string): Promise<string> {
+        const folder = this.settings.users.find(u => u.id === userId)?.folder ?? this.settings.financeFolderPath;
+        const file = this.app.vault.getAbstractFileByPath(this.ledgerPath(folder, yearMonth));
+        return file instanceof TFile ? ledgerCurrency(await this.app.vault.read(file), this.settings.baseCurrency) : this.settings.baseCurrency;
+    }
+
+    /** Restates the rows of a ledger kept in `ledger` in another currency, each at its own day's rate. */
+    private async restate(records: TransactionRecord[], ledger: string, target: string) {
+        const other = records.flatMap(record => {
+            const from = rowCurrency(record, ledger);
+            return from === target ? [] : [{ record, from }];
+        });
+        const rates = new Map<string, number | null>();
+        for (const { record, from } of other) if (record.currency !== target) rates.set(`${from ?? record.currency}|${record.date}`, null);
+        await Promise.all([...rates.keys()].map(async key => {
+            const [from = '', date = ''] = key.split('|');
+            rates.set(key, await this.fx?.rateForReading(from, target, date) ?? null);
+        }));
+        for (const { record, from } of other) {
+            if (record.currency === target) { record.rate = 1; record.baseAmount = record.amount; continue; }
+            const source = from ?? record.currency;
+            const rate = rates.get(`${source}|${record.date}`) ?? null;
+            if (rate === null) { record.noRate = source; record.baseAmount = 0; continue; }
+            record.baseAmount = (from ? record.baseAmount : record.amount) * rate;
+            record.rate = from ? record.rate * rate : rate;
+        }
+    }
+
+    /** A row's rate and amount in the currency of the ledger it is written to. */
+    private async inLedger(record: TransactionRecord, ledger: string): Promise<TransactionRecord> {
+        if (ledger === this.settings.baseCurrency) return record;
+        const rate = record.currency === ledger ? 1 : await this.fx?.getExchangeRate(record.currency, ledger, record.date);
+        if (!rate) throw new Error(tr('No exchange rate available, possibly because you are offline.', '取不到汇率，可能没联网。'));
+        return { ...record, rate, baseAmount: record.amount * rate };
+    }
+
+    /** An edited row for its ledger: with the same day and currency it keeps the rate it was written with. */
+    private async editedInLedger(edited: TransactionRecord, old: TransactionRecord, ledger: string): Promise<TransactionRecord> {
+        if (ledger === this.settings.baseCurrency && !old.noRate) return edited;
+        const cells = tableCells(old.sourceRow ?? '');
+        const [rate, baseAmount] = [parseFloat(cells[5] || '1'), parseFloat((cells[6] || '').replace(/,/g, ''))];
+        if (edited.date !== old.date || edited.currency !== old.currency || !Number.isFinite(rate) || !Number.isFinite(baseAmount)) return this.inLedger(edited, ledger);
+        return { ...edited, rate, baseAmount: edited.amount === old.amount ? baseAmount : edited.amount * rate };
+    }
 
     private get ledgerPrefix(): string {
         return (this.settings.ledgerNames ?? defaultLedgerNames(false)).ledger;
@@ -135,10 +185,11 @@ export class DataService {
 
 
 
-    public async parseMonthlyFile(file: TFile, userId: string = 'default'): Promise<MonthlyStats> {
+    /** A month's rows and totals, in the report currency unless another is asked for. */
+    public async parseMonthlyFile(file: TFile, userId: string = 'default', currency: string = this.settings.baseCurrency): Promise<MonthlyStats> {
         // Check cache first
         const cache = this.fileCache.get(file.path);
-        if (cache && cache.mtime === file.stat.mtime) {
+        if (cache && cache.mtime === file.stat.mtime && cache.currency === currency) {
             // NOTE: If userId changes for a file, cache might be stale regarding userId, but typically folders don't change owners.
             // We can strictly update the cached userId just in case.
             cache.data.userId = userId;
@@ -146,6 +197,7 @@ export class DataService {
             return cache.data;
         }
 
+        const mtime = file.stat.mtime;
         const content = await this.app.vault.read(file);
         const month = this.ledgerMonth(file) ?? file.basename;
         const transactions: TransactionRecord[] = [];
@@ -180,30 +232,32 @@ export class DataService {
                     userId: userId
                 };
 
-                if (/^\d{4}-\d{2}-\d{2}$/.test(record.date) && Number.isFinite(record.amount) && Number.isFinite(spent(record))) {
-                    transactions.push(record);
-                    // Income is listed and totalled on its own; it stays out of spending and its breakdowns.
-                    if (entryKind(record) === 'income') { income += earned(record); continue; }
-                    total += spent(record);
-
-                    // Group by Date
-                    dailyStats[record.date] = (dailyStats[record.date] || 0) + spent(record);
-
-                    // Group by Primary and Secondary Category
-                    const parts = record.category.split(/[/>:：]/);
-                    const primary = (parts[0] || '其他支出').trim() || '其他支出';
-                    const secondary = (parts[1] || '一般').trim() || '一般';
-
-                    categories[primary] = (categories[primary] || 0) + spent(record);
-
-                    if (!secondaryCategories[primary]) secondaryCategories[primary] = {};
-                    secondaryCategories[primary][secondary] = (secondaryCategories[primary][secondary] || 0) + spent(record);
-
-                    // Group by Payment Method
-                    const method = record.paymentMethod || '未分类';
-                    paymentMethods[method] = (paymentMethods[method] || 0) + spent(record);
-                }
+                if (/^\d{4}-\d{2}-\d{2}$/.test(record.date) && Number.isFinite(record.amount) && Number.isFinite(spent(record))) transactions.push(record);
             }
+        }
+        await this.restate(transactions, ledgerCurrency(content, currency), currency);
+
+        for (const record of transactions) {
+            // Income is listed and totalled on its own; it stays out of spending and its breakdowns.
+            if (entryKind(record) === 'income') { income += earned(record); continue; }
+            total += spent(record);
+
+            // Group by Date
+            dailyStats[record.date] = (dailyStats[record.date] || 0) + spent(record);
+
+            // Group by Primary and Secondary Category
+            const parts = record.category.split(/[/>:：]/);
+            const primary = (parts[0] || '其他支出').trim() || '其他支出';
+            const secondary = (parts[1] || '一般').trim() || '一般';
+
+            categories[primary] = (categories[primary] || 0) + spent(record);
+
+            if (!secondaryCategories[primary]) secondaryCategories[primary] = {};
+            secondaryCategories[primary][secondary] = (secondaryCategories[primary][secondary] || 0) + spent(record);
+
+            // Group by Payment Method
+            const method = record.paymentMethod || '未分类';
+            paymentMethods[method] = (paymentMethods[method] || 0) + spent(record);
         }
 
         const stats: MonthlyStats = {
@@ -218,8 +272,8 @@ export class DataService {
             userId
         };
 
-        // Save to cache
-        this.fileCache.set(file.path, { mtime: file.stat.mtime, data: stats });
+        // Not kept while a rate is missing, so a rate entered later counts at once.
+        if (!transactions.some(t => t.noRate)) this.fileCache.set(file.path, { mtime, currency, data: stats });
 
         return stats;
     }
@@ -228,7 +282,10 @@ export class DataService {
         let content = await this.app.vault.read(file);
         const originalContent = content;
         this.fileCache.delete(file.path);
-        const stats = await this.parseMonthlyFile(file);
+        // The report inside a ledger is in the ledger's own currency, like its table.
+        const currency = ledgerCurrency(content, this.settings.baseCurrency);
+        const stats = await this.parseMonthlyFile(file, undefined, currency);
+        this.fileCache.delete(file.path);
         if (await this.app.vault.read(file) !== originalContent) throw new Error(tr('The ledger changed. Refresh before updating the report.', '账本已变化，请刷新后更新报表。'));
 
         // Define Delimiters
@@ -236,7 +293,7 @@ export class DataService {
         const endMarker = '%% END_AI_ANALYSIS %%';
 
         const analysisHeader = '## 📈 支出深度分析 (AI 自动生成)';
-        const analysisBody = this.generateAnalysisSection(stats);
+        const analysisBody = this.generateAnalysisSection(stats, currency);
         const fullAnalysisBlock = `\n${startMarker}\n${analysisHeader}\n${analysisBody}\n${endMarker}\n`;
 
         // Check for existing block
@@ -257,7 +314,6 @@ export class DataService {
         }
 
         // Ensure table header exists
-        const currency = this.settings.baseCurrency;
         const tableHeader = `| 日期 | 描述 | 分类 | 原始金额 | 币种 | 汇率 (${currency}) | 本币金额 (${currency}) | 支付方式 |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |`;
 
         if (!content.includes('| 日期 | 描述 |')) {
@@ -286,11 +342,11 @@ export class DataService {
         });
     }
 
-    private generateAnalysisSection(stats: MonthlyStats): string {
-        const currency = this.settings.baseCurrency;
+    private generateAnalysisSection(stats: MonthlyStats, currency: string): string {
+        const noRate = stats.transactions.filter(t => t.noRate).length;
 
         // 1. Summary Callout (Rich version)
-        let section = `\n> [!stats] 财务简报\n> - **本月总支出**: \`${stats.total.toFixed(2)} ${currency}\`\n${stats.income !== 0 ? `> - **本月总收入**: \`${stats.income.toFixed(2)} ${currency}\`\n> - **本月结余**: \`${(stats.income - stats.total).toFixed(2)} ${currency}\`\n` : ''}> - **交易总笔数**: \`${stats.transactions.length}\` 笔\n> - **日均支出**: \`${(stats.total / (Object.keys(stats.dailyStats).length || 1)).toFixed(2)} ${currency}\`\n\n`;
+        let section = `\n> [!stats] 财务简报\n> - **本月总支出**: \`${stats.total.toFixed(2)} ${currency}\`\n${stats.income !== 0 ? `> - **本月总收入**: \`${stats.income.toFixed(2)} ${currency}\`\n> - **本月结余**: \`${(stats.income - stats.total).toFixed(2)} ${currency}\`\n` : ''}> - **交易总笔数**: \`${stats.transactions.length}\` 笔\n> - **日均支出**: \`${(stats.total / (Object.keys(stats.dailyStats).length || 1)).toFixed(2)} ${currency}\`\n${noRate ? `> - **没有汇率、未计入**: \`${noRate}\` 笔\n` : ''}\n`;
 
         // 2. Mermaid Pie Chart
         section += `### 🍕 支出分类占比\n\n\`\`\`mermaid\npie title ${stats.month} 支出分布\n`;
@@ -373,8 +429,10 @@ export class DataService {
         }
 
         if (file instanceof TFile) {
-            const prepared = transactions.map(data => ({ ...data, id: data.id || newRecordId() }));
-            prepared.forEach(validateTransaction);
+            const ledger = ledgerCurrency(await this.app.vault.read(file), this.settings.baseCurrency);
+            const prepared: TransactionRecord[] = [];
+            transactions.forEach(validateTransaction);
+            for (const data of transactions) prepared.push({ ...await this.inLedger(data, ledger), id: data.id || newRecordId() });
             const rows: string[] = [];
             await this.app.vault.process(file, current => {
                 rows.length = 0;
@@ -558,6 +616,7 @@ export class DataService {
             return;
         }
 
+        if (originalTx.noRate) throw new Error(tr('Enter the exchange rate of this entry before splitting it.', '这笔还没有汇率，请先填汇率再分账。'));
         let expected = await this.app.vault.read(file);
         const sourceIndex = locateTransaction(expected.split('\n'), originalTx);
 
@@ -575,9 +634,11 @@ export class DataService {
         const newOriginalBase = newOriginalAmount * rate;
 
         const splitLine = renderTransaction({
-            ...originalTx, id: originalTx.id || newRecordId(),
-            amount: newOriginalAmount, baseAmount: newOriginalBase,
-            description: splitDescription(originalTx.description)
+            ...await this.editedInLedger({
+                ...originalTx, amount: newOriginalAmount, baseAmount: newOriginalBase,
+                description: splitDescription(originalTx.description)
+            }, originalTx, ledgerCurrency(expected, this.settings.baseCurrency)),
+            id: originalTx.id || newRecordId()
         });
 
         // Write the original last so a failed split never restores an old copy over a concurrent edit.
@@ -640,10 +701,11 @@ export class DataService {
         }
         const file = this.getLocationFile(oldTx);
         if (!file) throw new Error(tr('Ledger file not found.', '未找到原账本。'));
+        const written = await this.editedInLedger(newTx, oldTx, ledgerCurrency(await this.app.vault.read(file), this.settings.baseCurrency));
         await this.app.vault.process(file, current => {
             const lines = current.split('\n');
             const index = locateTransaction(lines, oldTx);
-            lines[index] = renderTransaction({ ...newTx, id: oldTx.id || newRecordId() });
+            lines[index] = renderTransaction({ ...written, id: oldTx.id || newRecordId() });
             return lines.join('\n');
         });
         this.fileCache.delete(file.path);

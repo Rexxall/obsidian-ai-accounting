@@ -28,6 +28,11 @@ export function summarize(amounts: number[]): Summary {
     };
 }
 
+/** Totals for each currency on its own, in the order they appear: different currencies are never added together. */
+export function sumByCurrency(rows: { amount: number; currency: string }[]): (Summary & { currency: string })[] {
+    return [...new Set(rows.map(row => row.currency))].map(currency => ({ currency, ...summarize(rows.filter(row => row.currency === currency).map(row => row.amount)) }));
+}
+
 /** Width of a bar as a share of the largest amount, at least a sliver so small amounts stay visible. */
 export function barShare(amount: number, max: number): number {
     if (!(max > 0) || amount === 0) return 0;
