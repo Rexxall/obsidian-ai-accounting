@@ -102,6 +102,9 @@ const COLUMNS = {
     hint: ['交易分类', 'category'],
     balance: ['余额', '账户余额', '可用余额', '残高', '差引残高', 'balance', 'running balance']
 };
+/** Order numbers of Alipay and WeChat: the wallet's own, then the shop's. */
+const ORDER = ['交易订单号', '交易号', '交易单号'];
+const SHOP_ORDER = ['商家订单号', '商户订单号', '商户单号'];
 type Column = keyof typeof COLUMNS;
 
 const clean = (cell: string) => cell.replace(/\s+/g, '').toLowerCase();
@@ -354,6 +357,21 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     const flip = signed && !!options.flip;
     const spendingIsNegative = (sign?.spendingIsNegative ?? false) !== flip;
 
+    // Purchases closed by a full refund are dropped, so their refund is dropped with them. A refund carries the shop's
+    // order number, or the purchase's own number with a suffix ("2026…88_1").
+    const cellOf = (row: string[], column: string[]) => {
+        const value = row[names.findIndex(name => column.includes(name))] ?? '';
+        return /[^/\s]/.test(value) ? value : '';
+    };
+    const closed = wallet ? body.filter(row => OUT.test(cell(row, 'direction')) && SKIP_STATUS.test(cell(row, 'status'))) : [];
+    const refundOfClosed = (row: string[]) => closed.some(sale => {
+        const [order, shop, saleOrder, saleShop] = [cellOf(row, ORDER), cellOf(row, SHOP_ORDER), cellOf(sale, ORDER), cellOf(sale, SHOP_ORDER)];
+        return (!!shop && shop === saleShop) || (!!saleOrder && order.startsWith(saleOrder) && /^(?:[_*-]|$)/.test(order.slice(saleOrder.length)));
+    });
+    // Which sign a Debit or Credit column normally has; the other one takes an entry back.
+    const usualSign = (key: 'debit' | 'credit') => body.filter(live).reduce((sum, row) => sum + Math.sign(parseAmount(cell(row, key)) ?? 0), 0) < 0 ? -1 : 1;
+    const [debitSign, creditSign] = [usualSign('debit'), usualSign('credit')];
+
     const out: Statement = { rows: [], income: 0, incomeRows: [], skipped: 0, source };
     if (signed) out.signed = true;
     if (signed && sign) out.signFrom = sign.from;
@@ -370,11 +388,16 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             const dir = cell(row, 'direction');
             if (value === null) { out.skipped++; continue; }
             transfer = TRANSFER_WORD.test(dir);
+            const back = REFUND.test(`${cell(row, 'status')} ${cell(row, 'item')} ${cell(row, 'hint')}`);
+            if (wallet && back && !OUT.test(dir) && refundOfClosed(row)) { out.skipped++; continue; }
             if (statusRefund(row)) amount = -Math.abs(value);
             else if (IN.test(dir)) {
                 // A refund shows up as income with the word in the status or item; anything else is income.
                 if (REFUND.test(`${cell(row, 'status')} ${cell(row, 'item')}`)) amount = -Math.abs(value);
                 else { amount = Math.abs(value); income = true; }
+            } else if (wallet && back && NEITHER.test(dir)) {
+                // Alipay marks refunds of a purchase as neither way too.
+                amount = -Math.abs(value);
             } else {
                 amount = Math.abs(value);
                 // WeChat and Alipay mark moves between your own accounts as neither income nor spending.
@@ -384,8 +407,14 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             const debit = parseAmount(cell(row, 'debit'));
             const credit = parseAmount(cell(row, 'credit'));
             if (typeIndex !== -1 && TRANSFER_WORD.test(row[typeIndex] ?? '')) transfer = true;
-            if (debit) amount = Math.abs(debit);
-            else if (credit) { amount = Math.abs(credit); income = true; }
+            const back = !transfer && REFUND.test(`${cell(row, 'status')} ${cell(row, 'counterparty')} ${cell(row, 'item')}`);
+            if (debit) amount = Math.sign(debit) !== debitSign || (back && debit < 0) ? -Math.abs(debit) : Math.abs(debit);
+            else if (credit) {
+                amount = Math.sign(credit) === creditSign ? Math.abs(credit) : -Math.abs(credit);
+                // Money back for a purchase comes off spending; anything else paid in is income.
+                if (back) amount = -amount;
+                else income = true;
+            }
             else { out.skipped++; continue; }
         } else {
             const value = parseAmount(cell(row, 'amount'));

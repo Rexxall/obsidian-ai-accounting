@@ -465,3 +465,41 @@ test('One labelled Expense does not send pay to the AI, and a purchase about pay
  assert.deepEqual(plain(fee.rows.map(r=>r.amount)),[25,5]);
  assert.equal(fee.income,0);
 });
+
+// 2026-12-26 fixes. All rows are made up.
+const alipayHead='交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注\n';
+const amounts=s=>plain(s.rows.map(r=>[r.description,r.amount,r.hint]));
+test('Alipay: a refund marked 不计收支 comes off spending when its purchase is counted',()=>{
+ const s=readStatement(alipayHead
+  +'2026-12-05 10:00:00,退款,某某商城,/,退款-耳机,不计收支,30.00,余额,退款成功,2026120188_1,T1,\n'
+  +'2026-12-01 10:00:00,数码,某某商城,/,耳机,支出,100.00,余额,交易成功,2026120188,T1,\n'
+  +'2026-12-02 10:00:00,投资理财,余额宝,/,余额宝-转入,不计收支,500.00,余额,交易成功,2026120199,,\n','CNY');
+ assert.deepEqual(amounts(s).map(r=>r[1]),[-30,100,500]);
+ assert.equal(s.rows[0].hint,'退款');
+ assert.equal(s.rows[2].hint,'转账');
+ assert.equal(readStatement(alipayHead+'2026-12-05 10:00:00,退款,某某商城,/,退款-耳机,不计收支,30.00,余额,退款成功,2026110188_1,T0,\n','CNY').rows[0].amount,-30,'bought in an earlier month');
+});
+test('Alipay: a full refund of a closed purchase leaves nothing, by either order number',()=>{
+ for(const [refundOrder,refundShop,order,shop] of [['2026120188_1','/','2026120188','/'],['99','T1','2026120188','T1']]){
+  const s=readStatement(alipayHead
+   +`2026-12-05 10:00:00,退款,一卡通,/,退款-充值,不计收支,50.00,余额宝,退款成功,${refundOrder}\t,${refundShop}\t,\n`
+   +`2026-12-01 10:00:00,交通出行,一卡通,/,充值,支出,50.00,余额宝,交易关闭,${order}\t,${shop}\t,\n`,'CNY');
+  assert.deepEqual(amounts(s),[]);
+  assert.equal(s.skipped,2);
+ }
+});
+test('Debit and Credit columns: a refund paid in and a negative debit come off spending',()=>{
+ const s=readStatement('Date,Description,Debit,Credit\n2026-12-01,SHOP,100,\n2026-12-02,REFUND SHOP,,30\n2026-12-03,FARE,20,\n2026-12-04,FARE CORRECTION,-20,\n2026-12-05,ACME PAY,,500\n2026-12-06,PAY CORRECTION,,-40\n2026-12-07,ACME PAY,,60\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>r.amount)),[100,-30,20,-20]);
+ assert.deepEqual(plain(s.incomeRows.map(r=>r.amount)),[500,-40,60]);
+ const jp=readStatement('日付,摘要,お引出し,お預入れ,残高\n2026/12/01,ミセ,3000,,7000\n2026/12/02,ミセ 返金,,1000,8000\n','JPY');
+ assert.deepEqual(plain(jp.rows.map(r=>r.amount)),[3000,-1000]);
+ assert.equal(jp.income,0);
+ const byStatus=readStatement('Date,Description,Debit,Credit,Status\n2026-12-02,SHOP,,30,Refunded\n','USD');
+ assert.deepEqual(plain(byStatus.rows.map(r=>r.amount)),[-30]);
+});
+test('A bank that writes every debit with a minus still lists spending',()=>{
+ const s=readStatement('Date,Description,Debit,Credit\n2026-12-01,SHOP,-100,\n2026-12-02,FARE,-20,\n2026-12-03,FARE CORRECTION,20,\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>r.amount)),[100,20,-20]);
+ assert.deepEqual(plain(readStatement('Date,Description,Debit,Credit\n2026-12-01,REFUND SHOP,-30,\n','USD').rows.map(r=>r.amount)),[-30]);
+});
