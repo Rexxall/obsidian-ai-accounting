@@ -121,7 +121,13 @@ export function withDraftIds<T extends { id?: string }>(rows: T[], hash: string,
     return rows.map((row, index) => (row.id ? row : { ...row, id: `${stem}-${index}` }));
 }
 
-type Row = { id?: string; date: string; description?: string; amount: number; currency: string };
+type Row = { id?: string; date: string; description?: string; amount: number; currency: string; paymentMethod?: string };
+
+/** The card or account a row names; '' when it names none. */
+function accountOf(row: Row): string {
+    const name = (row.paymentMethod ?? '').trim();
+    return name === '未分类' || name === 'Uncategorized' ? '' : name;
+}
 
 /**
  * The category after renaming `from` to `to`, or null when it is not in `from`. Levels are compared as the charts
@@ -173,6 +179,8 @@ export function maybeEntered(row: Row, tx: Row): boolean {
     // A row without a readable amount matches nothing (NaN would otherwise sit within any distance test).
     if (!Number.isFinite(Number(row.amount)) || !Number.isFinite(Number(tx.amount))) return false;
     if (tx.date !== row.date || Math.abs(Math.abs(tx.amount) - Math.abs(Number(row.amount))) >= 0.005) return false;
+    // A refund on one card is not the same-day purchase on another.
+    if (Number(tx.amount) * Number(row.amount) < 0 && accountOf(tx) && accountOf(row) && accountOf(tx) !== accountOf(row)) return false;
     return tx.currency === row.currency || (!!row.description && (tx.description ?? '') === row.description);
 }
 
@@ -186,12 +194,14 @@ export function sameEntry(row: Row, tx: Row): boolean {
 
 /**
  * An entry an earlier reading of a statement saved with the other sign (0.11.0 read some refunds as spending):
- * a statement entry of the same day, text, currency and size, saved as spending where the row is a refund.
+ * a statement entry of the same day, text, currency, size and card, saved as spending where the row is a refund.
+ * When only one of them names a card they may be two entries, so nothing is rewritten.
  */
 export function flippedTwin(row: Row & { category?: string }, tx: Row & { category?: string }): boolean {
     const a = Number(row.amount);
     return !!tx.id?.startsWith('csv-') && Number.isFinite(a) && entryKind({ amount: a, category: row.category ?? '' }) === 'refund'
         && tx.amount > 0 && entryKind({ amount: tx.amount, category: tx.category ?? '' }) === 'expense'
+        && accountOf(tx) === accountOf(row)
         && tx.date === row.date && (tx.description ?? '') === (row.description ?? '') && tx.currency === row.currency && Math.abs(tx.amount + a) < 0.005;
 }
 

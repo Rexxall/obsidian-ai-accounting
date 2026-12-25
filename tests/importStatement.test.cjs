@@ -108,3 +108,32 @@ test('A statement of pay alone is entered as income and nothing about it goes to
  assert.deepEqual(questions,[]);
  assert.equal(entryKind(saved[0]),'income');
 });
+
+const bought=paymentMethod=>({id:'csv-1',date:'2026-12-01',description:'SHOP',amount:100,baseAmount:100,currency:'USD',category:'Shopping',paymentMethod});
+const enterAll=modal=>{for(const row of modal.draft) row.removed=false;return modal.kept();};
+test('A same-day refund on another card, or on one the file does not name, never rewrites the purchase',async()=>{
+ for(const [head,card] of [['Account','Card B'],['Card','Card B'],['Account','']]){
+  const r=await review(`Date,Description,Amount,Status,${head}\n2026-12-01,SHOP,100,Refunded,${card}\n2026-12-02,FOO,5,posted,${card}`,[bought('Card A')],enterAll);
+  assert.deepEqual(r.updates,[],head+card);
+  assert.deepEqual(r.saved.map(x=>x.amount),[-100,5]);
+ }
+});
+test('A refund on another named card is not left out as already entered',async()=>{
+ const r=await review('Date,Description,Amount,Status,Account\n2026-12-01,SHOP,100,Refunded,Card B\n2026-12-02,FOO,5,posted,Card B',[bought('Card A')],modal=>modal.kept());
+ assert.deepEqual(r.saved.map(x=>x.amount),[-100,5]);
+});
+test('A refund saved the wrong way round on the same card is still corrected',async()=>{
+ const r=await review('Date,Description,Amount,Status,Account\n2026-12-01,SHOP,100,Refunded,Card A',[bought('Card A')],modal=>modal.kept());
+ assert.deepEqual(r.updates.map(x=>[x.id,x.amount]),[['csv-1',-100]]);
+ assert.equal(r.saved.length,0);
+});
+test('When neither side names a card, the review can enter the refund as new instead of correcting',async()=>{
+ const csv='Date,Description,Amount,Status\n2026-12-01,SHOP,100,Refunded';
+ const kept=await review(csv,[bought('未分类')],modal=>modal.kept());
+ assert.equal(kept.updates.length,1);
+ const fresh=await review(csv,[bought('未分类')],modal=>{modal.options.onSeparate(0);return modal.kept();});
+ assert.deepEqual(fresh.updates,[]);
+ assert.deepEqual(fresh.saved.map(x=>x.amount),[-100]);
+ const modal=require('node:fs').readFileSync('src/modals/ReviewImportModal.ts','utf8');
+ assert.match(modal,/this\.options\.onSeparate\?\.\(index\)/);
+});

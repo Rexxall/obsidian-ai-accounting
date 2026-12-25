@@ -16,6 +16,8 @@ export interface ReviewOptions {
     duplicates?: Map<number, string>;
     /** Rows that correct an entry an earlier version saved with the other sign: index → that entry's amount. */
     replaces?: Map<number, string>;
+    /** Enter such a row as new instead, and leave the earlier entry as it is. */
+    onSeparate?: (index: number) => void;
     /** Row index → category an AI service suggested; marked until the category is changed. */
     suggested?: Map<number, string>;
     /** Row indexes that start left out, such as statement income when it is not imported by default. */
@@ -216,6 +218,15 @@ export class ReviewImportModal extends Modal {
             });
 
             const rowActions = editor.createDiv({ cls: 'aa-review-row-actions' });
+            if (this.options.replaces?.has(index) && this.options.onSeparate) {
+                const separate = rowActions.createEl('button', { cls: 'aa-link-btn', text: tr('Not the same: enter as new', '不是同一笔，另记一笔') });
+                separate.onclick = () => {
+                    this.options.onSeparate?.(index);
+                    this.options.replaces?.delete(index);
+                    separate.remove();
+                    refresh();
+                };
+            }
             const removeBtn = rowActions.createEl('button', { cls: 'aa-quiet-danger' });
             removeBtn.onclick = () => { row.removed = !row.removed; refresh(); };
 
@@ -245,7 +256,7 @@ export class ReviewImportModal extends Modal {
                 amount.appendText(Number.isFinite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '—');
                 amount.createSpan({ cls: 'ap-amt-unit', text: row.currency || '' });
             };
-            if (duplicateOf !== undefined || FIELDS().some(field => this.isMissing(row, field.key))) item.addClass('is-open');
+            if (duplicateOf !== undefined || this.options.replaces?.has(index) || FIELDS().some(field => this.isMissing(row, field.key))) item.addClass('is-open');
             lines.push({ row, item, draw, inputs });
         });
 

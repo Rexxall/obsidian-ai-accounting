@@ -544,6 +544,8 @@ export default class AccountingPlugin extends Plugin {
 		const reviewed = await new ReviewImportModal(this.app, rows.map((row, i) => ({ ...row, reviewRow: i })), userName, name, { text: summary }, tr('Statement draft', '账单草稿'), {
 			duplicates,
 			replaces: new Map([...twins].map(([i, tx]) => [i, `${tx.amount > 0 ? '+' : ''}${tx.amount} ${tx.currency}`])),
+			// The person says it is another purchase's refund: the row is entered as new and the old entry stays.
+			onSeparate: index => { twins.delete(index); },
 			suggested,
 			leftOut,
 			// One signed amount column: if spending and money in came out the wrong way round, read it again flipped.

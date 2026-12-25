@@ -944,7 +944,7 @@
 /* Review: type switch, leaving a row out. */
 .aa-review-modal .aa-review-field.is-kind { grid-column: 1 / -1; }
 .aa-review-modal .aa-kind-seg { align-self: flex-start; }
-.aa-review-modal .aa-review-row-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+.aa-review-modal .aa-review-row-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 12px; }
 .aa-review-modal .aa-review-item.is-removed .aa-review-title,
 .aa-review-modal .aa-review-item.is-removed .aa-review-amount { text-decoration: line-through; color: var(--text-faint); }
 .ai-accounting-dashboard-container .aa-draft-row { width: 100%; }
