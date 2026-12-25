@@ -518,3 +518,14 @@ test('Fees and purchases that mention payroll stay spending in a file without mi
  }
  assert.equal(readStatement('日期,摘要,金额\n2026-12-01,工资卡 手续费,5\n','CNY').rows.length,1);
 });
+const bytes=hex=>new Uint8Array(hex.match(/../g).map(h=>parseInt(h,16)));
+test('Shift_JIS statements from Japanese banks and cards are read, and GB18030 ones still are',()=>{
+ const bank=decodeStatement(bytes('93fa95742c934597762c82a888f88f6f82b52c82a8976193fc82ea2c8e638d820a323032362f31322f30312c835283938372836a2c3638302c2c393332300a'));
+ assert.deepEqual(plain(readStatement(bank,'CNY').rows.map(r=>[r.description,r.amount,r.currency])),[['コンビニ',680,'JPY']]);
+ const card=readStatement(decodeStatement(bytes('82b29798977093fa2c82b297989770935896bc2c979897708be08a7a0a323032362f31322f30312c967b89ae2c313530300a')),'CNY');
+ assert.equal(card.source,'card');
+ assert.deepEqual(plain(card.rows.map(r=>[r.description,r.amount])),[['本屋',1500]]);
+ const alipayFile=readStatement(decodeStatement(bytes('bdbbd2d7cab1bce42cbdbbd2d7b7d6c0e02cbdbbd2d7b6d4b7bd2cc9ccc6b7cbb5c3f72ccad52fd6a72cbdf0b6ee2cbdbbd2d7d7b4ccac0a323032362d31322d30312031303a30303a30302cb2cdd2fbc3c0cab32cc4b3c4b3c3e6b9dd2ccee7b7b92cd6a7b3f62c31382e35302cbdbbd2d7b3c9b9a60a')),'USD');
+ assert.equal(alipayFile.source,'alipay');
+ assert.deepEqual(plain(alipayFile.rows.map(r=>[r.description,r.amount])),[['某某面馆 · 午饭',18.5]]);
+});

@@ -46,17 +46,24 @@ export interface ReadOptions {
     flip?: boolean;
 }
 
-/** UTF-8 first; Alipay and older WeChat exports are GB18030, Japanese banks Shift_JIS. */
+/**
+ * UTF-8 first; Alipay and older WeChat exports are GB18030, Japanese banks and cards Shift_JIS. Shift_JIS bytes often
+ * pass for GB18030 (as nonsense characters), so of the two the one whose text has a statement's column names is taken.
+ */
 export function decodeStatement(bytes: ArrayBuffer | Uint8Array): string {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    for (const encoding of ['utf-8', 'gb18030', 'shift_jis']) {
+    const read = (encoding: string): string | null => {
         try {
-            const text = new TextDecoder(encoding, { fatal: true }).decode(data);
-            return text.replace(/^\uFEFF/, '');
+            return new TextDecoder(encoding, { fatal: true }).decode(data).replace(/^\uFEFF/, '');
         } catch {
-            // try the next encoding
+            return null;
         }
-    }
+    };
+    const utf8 = read('utf-8');
+    if (utf8 !== null) return utf8;
+    const texts = ['gb18030', 'shift_jis'].map(read).filter((text): text is string => text !== null);
+    const known = texts.find(text => findHeader(parseCsv(text)) !== -1) ?? texts[0];
+    if (known !== undefined) return known;
     return new TextDecoder('utf-8').decode(data).replace(/^\uFEFF/, '');
 }
 
