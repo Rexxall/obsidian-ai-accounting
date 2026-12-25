@@ -123,6 +123,20 @@ export function withDraftIds<T extends { id?: string }>(rows: T[], hash: string,
 
 type Row = { id?: string; date: string; description?: string; amount: number; currency: string };
 
+/**
+ * The category after renaming `from` to `to`, or null when it is not in `from`. Levels are compared as the charts
+ * group them: "餐饮/午餐", "餐饮 / 午餐" and "餐饮：午餐" are the same, an empty category is 其他支出 and one without
+ * a second level is 一般. Deeper levels stay as they were typed.
+ */
+export function renamedCategory(category: string, from: string, to: string): string | null {
+    const levels = [...category.matchAll(/[^/>:：]+/g)].map(m => ({ name: m[0].trim(), end: m.index + m[0].trimEnd().length }));
+    const names = [levels[0]?.name || '其他支出', levels[1]?.name || '一般', ...levels.slice(2).map(level => level.name)];
+    const wanted = from.split(/[/>:：]/).map(name => name.trim());
+    if (!wanted[0] || wanted.some((name, i) => name !== names[i])) return null;
+    const last = levels[wanted.length - 1];
+    return to.trim() + (last ? category.slice(last.end) : '');
+}
+
 /** A short stable id for an imported statement row, so the same statement line gets the same id. */
 export function statementRowId(row: Row): string {
     let hash = 2166136261;

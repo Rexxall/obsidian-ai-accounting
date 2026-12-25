@@ -1,4 +1,4 @@
-import { tableCells, recordId, renderTransaction, locateTransaction, validateTransaction, newRecordId, encodeCell, spent, earned, entryKind, splitDescription } from "./ledger";
+import { tableCells, recordId, renderTransaction, locateTransaction, validateTransaction, newRecordId, encodeCell, spent, earned, entryKind, splitDescription, renamedCategory } from "./ledger";
 import { App, TFile, TFolder, Notice } from 'obsidian';
 import { tr } from '../i18n';
 import { AccountingSettings } from '../settings';
@@ -724,62 +724,21 @@ export class DataService {
         let updateCount = 0;
 
         for (const file of uniqueFiles) {
-            let content = await this.app.vault.read(file);
+            const content = await this.app.vault.read(file);
             let modified = false;
 
-            // Regex approach is risky if category is subset of description. 
-            // We should parse lines like in parseMonthlyFile.
-
-            const lines = content.split('\n');
-            const newLines: string[] = [];
-
-            // Pattern: | Date | Desc | Category | Amount ...
-            const tableRowRegex = /^\s*\|(.*)\|\s*$/;
-
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i] || ''; // Ensure string
-                if (!tableRowRegex.test(line) || line.includes('---|---') || line.includes('| 日期 | 描述')) {
-                    newLines.push(line);
-                    continue;
-                }
-
-                // Split
-                const realCols = line.split('|');
-                if (realCols.length < 5) {
-                    newLines.push(line);
-                    continue;
-                }
-
-                // Assuming standard format: | Date | Description | Category | ...
-                // Index 1: Date, Index 2: Description, Index 3: Category
-                const catColIndex = 3;
-                const rawCat = realCols[catColIndex];
-                if (rawCat !== undefined) {
-                    const currentCat = rawCat.trim();
-                    if (currentCat === oldCategory || currentCat.startsWith(oldCategory + '/') || currentCat.startsWith(oldCategory + '>')) {
-                        // Match! Replace.
-                        // If exact match
-                        if (currentCat === oldCategory) {
-                            realCols[catColIndex] = ` ${newCategory} `;
-                            modified = true;
-                            updateCount++;
-                        } else {
-                            // Sub-category match? e.g. "Old/Sub" -> "New/Sub"
-                            // If we strictly rename the primary category 'Old' to 'New'
-                            // "Old" -> "New"
-                            // "Old/A" -> "New/A"
-                            if (currentCat.startsWith(oldCategory + '/') || currentCat.startsWith(oldCategory + '>') || currentCat.startsWith(oldCategory + '：') || currentCat.startsWith(oldCategory + ':')) {
-                                const separator = currentCat.charAt(oldCategory.length);
-                                const suffix = currentCat.slice(oldCategory.length + 1);
-                                realCols[catColIndex] = ` ${newCategory}${separator}${suffix} `;
-                                modified = true;
-                                updateCount++;
-                            }
-                        }
-                    }
-                }
-                newLines.push(realCols.join('|'));
-            }
+            // The rows the ledger reads, cell by cell; the rest of the line (other cells, the row's ID) stays as it is.
+            const newLines = content.split('\n').map(line => {
+                const cells = tableCells(line);
+                if (cells.length < 7 || !/^\d{4}-\d{2}-\d{2}$/.test(cells[0] ?? '')) return line;
+                const renamed = renamedCategory(cells[2] ?? '', oldCategory, newCategory);
+                if (renamed === null) return line;
+                const raw = line.split(/(?<!\\)\|/);
+                raw[3] = ` ${encodeCell(renamed)} `;
+                modified = true;
+                updateCount++;
+                return raw.join('|');
+            });
 
             if (modified) {
                 await this.app.vault.process(file, current => {
