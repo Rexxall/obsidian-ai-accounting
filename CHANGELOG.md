@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.2
+
+- **Importing a statement never turns a saved expense into something else.** Only a real refund can correct an earlier expense; an income reversal is entered as its own row.
+- **Pay and transfers stay on this computer.** In a file that mixes Amount with Debit and Credit columns, pay, direct deposits and rows whose direction is unclear are left for you to check instead of being sent to a cloud AI. A refunded transfer is no longer sent or counted as spending.
+- **Refund and income directions are read more carefully:** from the Debit and Credit columns, from the running balance, from a refund status and from the usual sign of each type, in that order of trust where the file has them.
+- *Flip* keeps your edits and ticks on the row you made them on, also beside another row with the same amount.
+- One-line entry keeps the whole word in `bus$50` and `rent$100`.
+- A typed row with the opposite sign is entered as a refund.
+- **A split that fails halfway is taken back,** without touching an edit made meanwhile; a share you edited is kept and you are told to check it.
+- The budget hint, the budget total and the CSV headers follow your language.
+- **Errors from Claude Code, Codex and Antigravity (agy) no longer show keys or passwords** that the program printed. An agy run that ends without a full answer now fails with a clear message instead of being used.
+
 ## 0.11.1
 
 - **A statement whose amounts carry a sign is read by the sign, as in 0.10.1:** a type such as `ATM Deposit`, `ATM入金` or `一括支払` no longer turns rows around or drops a refund's minus; only a type that is just a direction (Debit, Credit, 出金, 入金) says which sign the file uses. One 薪 in a shop's name (薪火烤肉) no longer reads a whole file as refunds.
