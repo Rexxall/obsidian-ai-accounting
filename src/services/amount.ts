@@ -20,6 +20,7 @@ export function readAmountInput(text: string): number | null {
     else if (/^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+),\d{1,2}$/.test(t)) digits = t.replace(/\./g, '').replace(',', '.');
     if (digits === null) return null;
     const value = Number(digits);
+    if (!Number.isFinite(value)) return null;
     return sign && value ? -value : value;
 }
 
@@ -28,5 +29,5 @@ export function readRateInput(text: string): number | null {
     const t = plain(text);
     if (!/^(?:\d+(?:[.,]\d*)?|\.\d+)$/.test(t) || /^[1-9]\d{0,2},\d{3}$/.test(t)) return null;
     const value = Number(t.replace(',', '.'));
-    return value > 0 ? value : null;
+    return value > 0 && Number.isFinite(value) ? value : null;
 }

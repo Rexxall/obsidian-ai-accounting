@@ -76,3 +76,8 @@ test('No amount box drops what it cannot read: none is a number input, none uses
   assert.doesNotMatch(source,/parseFloat\([^)]*(?:value|newValue|\bv\b)/i,file);
  }
 });
+test('A number too long to hold is not an amount or a rate',()=>{
+ const A=load('src/services/amount.ts');
+ assert.equal(A.readAmountInput('9'.repeat(309)),null);
+ assert.equal(A.readRateInput('9'.repeat(309)),null);
+});
