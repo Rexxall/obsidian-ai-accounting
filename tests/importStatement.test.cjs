@@ -102,3 +102,9 @@ test('Mixed columns recognise direct deposit and payroll independently',async()=
  assert.deepEqual(questions,[]);
  assert.deepEqual(Array.from(reviews[0].draft,entryKind),['income','income']);
 });
+
+test('A statement of pay alone is entered as income and nothing about it goes to the AI',async()=>{
+ const {questions,saved}=await review('Date,Type,Description,Amount\n2026-12-01,Direct deposit,ACME Payroll,5000',[],modal=>modal.kept());
+ assert.deepEqual(questions,[]);
+ assert.equal(entryKind(saved[0]),'income');
+});

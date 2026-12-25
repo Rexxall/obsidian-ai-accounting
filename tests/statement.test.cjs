@@ -503,3 +503,18 @@ test('A bank that writes every debit with a minus still lists spending',()=>{
  assert.deepEqual(plain(s.rows.map(r=>r.amount)),[100,20,-20]);
  assert.deepEqual(plain(readStatement('Date,Description,Debit,Credit\n2026-12-01,REFUND SHOP,-30,\n','USD').rows.map(r=>r.amount)),[-30]);
 });
+test('A statement of pay alone is income, with or without a type column',()=>{
+ for(const csv of ['Date,Type,Description,Amount\n2026-12-01,Direct deposit,ACME Payroll,5000\n','Date,Type,Description,Amount\n2026-12-01,Direct Deposit,ACME,5000\n','Date,Type,Description,Amount\n2026-12-01,Deposit,ACME,5000\n','Date,Description,Amount\n2026-12-01,ACME PAYROLL,5000\n2026-12-15,ACME PAYROLL,5000\n','日期,摘要,金额\n2026-12-01,某某公司 工资,5000\n']){
+  const s=readStatement(csv,'USD');
+  assert.equal(s.rows.length,0,csv);
+  assert.equal(s.incomeRows[0].amount,5000);
+  assert.equal(readStatement(csv,'USD','',{flip:true}).incomeRows.length,0,'Flip still turns it round');
+ }
+});
+test('Fees and purchases that mention payroll stay spending in a file without minus signs',()=>{
+ for(const row of ['Purchase,Payroll service fee','Card payment,PAYROLL CAFE','Other,Payroll service fee','Fee,ACME payroll']){
+  const s=readStatement('Date,Type,Description,Amount\n2026-12-01,'+row+',25\n','USD');
+  assert.deepEqual(plain(s.rows.map(r=>r.amount)),[25],row);
+ }
+ assert.equal(readStatement('日期,摘要,金额\n2026-12-01,工资卡 手续费,5\n','CNY').rows.length,1);
+});

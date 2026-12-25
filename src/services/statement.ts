@@ -246,6 +246,11 @@ function balanceByType(rows: { type: string; amount: number | null; balance: num
     return Object.fromEntries([...votes].filter(([, seen]) => seen.size === 1).map(([type, seen]) => [type, seen.has(true)]));
 }
 
+/** Type values that are money paid in, for a file where no amount has a minus to go by. */
+const PAID_IN_TYPE = /^(?:(?:direct|payroll|mobile|cash|atm|check|cheque|wire|ach)\s+)?(?:deposit|credit)$|^(?:payroll|salary)$/i;
+/** Charges that only mention pay: "Payroll service fee", 工资卡手续费. */
+const PAY_CHARGE = /(?<![a-z])(?:fees?|charges?|services?)(?![a-z])|手续费|手数料|服务费|扣款|还款|工资卡/i;
+
 const SKIP_STATUS = /关闭|失败|取消|撤销|closed|failed|cancel/i;
 const REFUND = /退款|返金|返品|(?<![a-z])refund(?:ed|s)?(?![a-z])/i;
 
@@ -433,6 +438,10 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             } else if (localOnly && (/^direct\s+deposit$/.test(type) || MONEY_IN.test(text) && !SPENDING_TYPE.test(type))) {
                 income = true;
                 amount = Math.abs(value);
+            } else if (!mixed && !sign && value > 0 && !refund && (PAID_IN_TYPE.test(type) || (MONEY_IN.test(text) && !SPENDING_TYPE.test(type) && !PAY_CHARGE.test(text)))) {
+                // No minus and no balance in the whole file: pay and deposits are told by their words.
+                income = !flip;
+                amount = value;
             } else if (spendingIsNegative) {
                 if (value > 0 && !refund) { amount = value; income = true; }
                 else amount = -value;
