@@ -529,3 +529,27 @@ test('Shift_JIS statements from Japanese banks and cards are read, and GB18030 o
  assert.equal(alipayFile.source,'alipay');
  assert.deepEqual(plain(alipayFile.rows.map(r=>[r.description,r.amount])),[['某某面馆 · 午饭',18.5]]);
 });
+test('Refund rows have no say in which sign a Debit column normally has',()=>{
+ const s=readStatement('Date,Description,Debit,Credit\n2026-12-01,SHOP,-100,\n2026-12-02,REFUND SHOP,30,\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>r.amount)),[100,-30]);
+});
+test('Debit and Credit columns: a refund named only in the type column comes off spending',()=>{
+ const s=readStatement('Date,Type,Description,Debit,Credit,Status\n2026-12-01,Purchase,SHOP,100,,Completed\n2026-12-02,Refund,SHOP,,30,Completed\n','USD');
+ assert.deepEqual(plain(s.rows.map(r=>r.amount)),[100,-30]);
+ assert.equal(s.income,0);
+});
+test('Alipay: a refund marked 收入 is told by its category too',()=>{
+ const s=readStatement(alipayHead+'2026-12-05 10:00:00,退款,某某商城,/,鞋,收入,30.00,余额,交易成功,88_1,T1,\n','CNY');
+ assert.deepEqual([s.rows.map(r=>r.amount),s.income].map(plain),[[-30],0]);
+});
+test('Alipay: a dash is not an order number, and a closed purchase without one still drops its refund',()=>{
+ const other=readStatement(alipayHead
+  +'2026-12-05 10:00:00,退款,乙店,/,退款-包,不计收支,20.00,余额,退款成功,B1_1,-,\n'
+  +'2026-12-02 10:00:00,数码,乙店,/,包,支出,80.00,余额,交易成功,B1,-,\n'
+  +'2026-12-01 10:00:00,数码,甲店,/,鞋,支出,100.00,余额,交易关闭,A1,-,\n','CNY');
+ assert.deepEqual(amounts(other).map(r=>r[1]),[-20,80]);
+ const full=refund=>readStatement(alipayHead
+  +`2026-12-05 10:00:00,退款,甲店,/,退款-鞋,不计收支,${refund},余额,退款成功,/,/,\n`
+  +'2026-12-01 10:00:00,数码,甲店,/,鞋,支出,100.00,余额,交易关闭,/,/,\n','CNY').rows.length;
+ assert.deepEqual([full('100.00'),full('40.00')],[0,1]);
+});

@@ -373,15 +373,18 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     // order number, or the purchase's own number with a suffix ("2026…88_1").
     const cellOf = (row: string[], column: string[]) => {
         const value = row[names.findIndex(name => column.includes(name))] ?? '';
-        return /[^/\s]/.test(value) ? value : '';
+        return /[\p{L}\p{N}]/u.test(value) ? value : '';
     };
     const closed = wallet ? body.filter(row => OUT.test(cell(row, 'direction')) && SKIP_STATUS.test(cell(row, 'status'))) : [];
     const refundOfClosed = (row: string[]) => closed.some(sale => {
         const [order, shop, saleOrder, saleShop] = [cellOf(row, ORDER), cellOf(row, SHOP_ORDER), cellOf(sale, ORDER), cellOf(sale, SHOP_ORDER)];
+        // Without any number to go by, the same shop and the whole amount are what a full refund shows.
+        if (!order && !shop) return cell(row, 'counterparty') === cell(sale, 'counterparty') && Math.abs(parseAmount(cell(row, 'amount')) ?? 0) === Math.abs(parseAmount(cell(sale, 'amount')) ?? 0);
         return (!!shop && shop === saleShop) || (!!saleOrder && order.startsWith(saleOrder) && /^(?:[_*-]|$)/.test(order.slice(saleOrder.length)));
     });
-    // Which sign a Debit or Credit column normally has; the other one takes an entry back.
-    const usualSign = (key: 'debit' | 'credit') => body.filter(live).reduce((sum, row) => sum + Math.sign(parseAmount(cell(row, key)) ?? 0), 0) < 0 ? -1 : 1;
+    const refundInColumns = (row: string[]) => REFUND.test(`${cell(row, 'status')} ${row[typeIndex] ?? ''} ${cell(row, 'counterparty')} ${cell(row, 'item')}`);
+    // Which sign a Debit or Credit column normally has; the other one takes an entry back. Refunds have no say.
+    const usualSign = (key: 'debit' | 'credit') => body.filter(row => live(row) && !refundInColumns(row)).reduce((sum, row) => sum + Math.sign(parseAmount(cell(row, key)) ?? 0), 0) < 0 ? -1 : 1;
     const [debitSign, creditSign] = [usualSign('debit'), usualSign('credit')];
 
     const out: Statement = { rows: [], income: 0, incomeRows: [], skipped: 0, source };
@@ -404,8 +407,8 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             if (wallet && back && !OUT.test(dir) && refundOfClosed(row)) { out.skipped++; continue; }
             if (statusRefund(row)) amount = -Math.abs(value);
             else if (IN.test(dir)) {
-                // A refund shows up as income with the word in the status or item; anything else is income.
-                if (REFUND.test(`${cell(row, 'status')} ${cell(row, 'item')}`)) amount = -Math.abs(value);
+                // A refund shows up as income with the word in the status, item or category; anything else is income.
+                if (back) amount = -Math.abs(value);
                 else { amount = Math.abs(value); income = true; }
             } else if (wallet && back && NEITHER.test(dir)) {
                 // Alipay marks refunds of a purchase as neither way too.
@@ -419,7 +422,7 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             const debit = parseAmount(cell(row, 'debit'));
             const credit = parseAmount(cell(row, 'credit'));
             if (typeIndex !== -1 && TRANSFER_WORD.test(row[typeIndex] ?? '')) transfer = true;
-            const back = !transfer && REFUND.test(`${cell(row, 'status')} ${cell(row, 'counterparty')} ${cell(row, 'item')}`);
+            const back = !transfer && refundInColumns(row);
             if (debit) amount = Math.sign(debit) !== debitSign || (back && debit < 0) ? -Math.abs(debit) : Math.abs(debit);
             else if (credit) {
                 amount = Math.sign(credit) === creditSign ? Math.abs(credit) : -Math.abs(credit);
