@@ -1,4 +1,5 @@
 /** Monthly budgets and recurring expenses. Pure functions, so they can be tested without Obsidian. */
+import { readAmountInput } from './amount';
 import { spent } from './ledger';
 import { tr } from '../i18n';
 
@@ -34,6 +35,8 @@ export function primaryCategory(category: string): string {
     return (category.split(/[/>:：]/)[0] || '其他支出').trim() || '其他支出';
 }
 
+const BUDGET_LINE = /^(.+?)[\s:：=]+([\d,，.]+)\s*$/;
+
 /**
  * One budget per line, the amount last: "餐饮 30000". A line named 总计, 合计 or total
  * sets a budget for all spending. Lines without a positive amount are ignored.
@@ -41,15 +44,23 @@ export function primaryCategory(category: string): string {
 export function parseBudgets(text: string): Budgets {
     const budgets: Budgets = { total: null, categories: {} };
     for (const raw of (text || '').split('\n')) {
-        const match = /^(.+?)[\s:：=]+([\d,，.]+)\s*$/.exec(raw.trim());
+        const match = BUDGET_LINE.exec(raw.trim());
         if (!match) continue;
         const name = match[1]!.trim();
-        const amount = Number(match[2]!.replace(/[,，]/g, ''));
-        if (!name || !Number.isFinite(amount) || amount <= 0) continue;
+        const amount = readAmountInput(match[2]!);
+        if (!name || amount === null || amount <= 0) continue;
         if (TOTAL_BUDGET_NAMES.includes(name.toLowerCase())) budgets.total = amount;
         else budgets.categories[primaryCategory(name)] = amount;
     }
     return budgets;
+}
+
+/** The budget lines whose amount is not clear (`餐饮 1,280,5`); they set no budget until they are. */
+export function unclearBudgetLines(text: string): string[] {
+    return (text || '').split('\n').map(line => line.trim()).filter(line => {
+        const match = BUDGET_LINE.exec(line);
+        return !!match && readAmountInput(match[2]!) === null;
+    });
 }
 
 /** Spending in the given month (YYYY-MM, base currency) against each budget, the fullest first. */

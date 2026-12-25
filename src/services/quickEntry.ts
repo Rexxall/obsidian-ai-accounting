@@ -180,6 +180,7 @@ function fromKnownCategories(text: string, categories: string[]): string | null 
 
 export function parseQuickEntry(line: string, ctx: QuickContext, english = false): QuickEntry {
     // Split on spaces, and also where an amount touches words ("午饭680円", "PayPay680").
+    let unclear = false;
     const tokens = line.normalize('NFKC')
         // A letter right before a number starts a new word, except 月 in "12月5日" (and dates' own - / .).
         // "12,50 EUR": a decimal comma only in a number of its own right before a currency, so "12/5,20 EUR", "12月5,20 EUR"
@@ -194,6 +195,13 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
                 const free = before === '' || /\s/.test(before) || symbolBefore || (/[a-z]/.test(before) && !/[A-Z]/.test(all.charAt(at - 1)));
                 return free ? `${before}${int}.${dec}` : whole;
             })
+        // A number of its own with commas that is not clear ("1,280,5", "12,50" without a currency) is asked for, not
+        // read from its last digits; it stays out of the words too.
+        .replace(/(^|\s)[$€£₩¥￥]?(\d+(?:,\d+)+(?:\.\d+)?)(?![\d.,/-])/g, (whole, before: string, number: string) => {
+            if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(number)) return whole;
+            unclear = true;
+            return before;
+        })
         .replace(/(\p{L})((?:US\$|HK\$|NT\$|[$€£₩¥￥])?\d)/gu, (whole, letter: string, num: string, at: number, all: string) =>
             // Keep 月 in "12月5日" and currency prefixes like "us$50", but split "bus$50" at the dollar sign.
             letter === '月' || (num.startsWith('$') && /(?<![a-z])(?:US|HK|NT)$/i.test(all.slice(Math.max(0, at - 2), at + 1))) ? whole : `${letter} ${num}`)
@@ -257,7 +265,7 @@ export function parseQuickEntry(line: string, ctx: QuickContext, english = false
 
     return {
         date: date ?? ctx.today,
-        amount: amount ? Math.round(amount.amount * 100) / 100 : null,
+        amount: amount && (!unclear || amount.currency) ? Math.round(amount.amount * 100) / 100 : null,
         currency: amount?.currency ?? ctx.currency,
         description,
         category,

@@ -3,6 +3,7 @@ import { TransactionData, TRANSFER_CATEGORY } from '../services/AIService';
 import { validateTransaction, entryKind, EntryKind, incomeCategory } from '../services/ledger';
 import { openDatePicker } from '../popover';
 import { tr } from '../i18n';
+import { amountHint, readAmountInput } from '../services/amount';
 
 /** What the AI read from: the receipt image or the start of the note. */
 export interface ReviewSource {
@@ -94,7 +95,7 @@ export class ReviewImportModal extends Modal {
                 const kind = entryKind(row);
                 if (Number.isFinite(amount) && kind === 'income') incomeTotals.set(row.currency || '?', (incomeTotals.get(row.currency || '?') || 0) + amount);
                 else if (Number.isFinite(amount) && kind !== 'transfer') totals.set(row.currency || '?', (totals.get(row.currency || '?') || 0) + amount);
-                const missing = fields.filter(field => this.isMissing(row, field.key)).map(field => field.label);
+                const missing = fields.filter(field => this.isMissing(row, field.key)).map(field => field.key === 'amount' && lines[index]?.inputs.some(input => input.dataset.key === 'amount' && input.value.trim() && input.title) ? amountHint() : field.label);
                 if (missing.length) problems.push(tr(`Row ${index + 1}: ${missing.join(', ')}`, `第 ${index + 1} 笔：${missing.join('、')}`));
             });
             lines.forEach(line => {
@@ -196,15 +197,16 @@ export class ReviewImportModal extends Modal {
                 const field = editor.createEl('label', { cls: `aa-review-field is-${key}` });
                 const cap = field.createSpan({ cls: 'ap-cap', text: label });
                 if (key === 'paymentMethod') methodCap = cap;
-                const input = field.createEl('input', { type: key === 'amount' ? 'number' : 'text', cls: `aa-cell-input is-${key}` });
+                const input = field.createEl('input', { type: 'text', cls: `aa-cell-input is-${key}` });
                 // The amount box shows the size; the type decides the sign.
                 input.value = key === 'amount' ? (Number.isFinite(Number(row.amount)) ? String(Math.abs(Number(row.amount))) : '') : String(row[key] ?? '');
                 input.setAttribute('aria-label', label);
-                if (key === 'amount') { input.step = 'any'; input.min = '0'; amountInput = input; }
+                if (key === 'amount') { input.inputMode = 'decimal'; amountInput = input; }
                 if (key === 'category') categoryInput = input;
                 input.addEventListener('input', () => {
                     if (key === 'amount') {
-                        const value = input.value.trim() ? Math.abs(Number(input.value)) : NaN;
+                        const value = Math.abs(readAmountInput(input.value) ?? NaN);
+                        input.title = input.value.trim() && !Number.isFinite(value) ? amountHint() : '';
                         row.amount = refund ? -value : value;
                     } else row[key] = key === 'currency' ? input.value.trim().toUpperCase() : input.value;
                     refresh();

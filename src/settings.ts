@@ -1,6 +1,7 @@
 import { App, Notice, Platform, PluginSettingTab, Setting, SettingDefinitionItem, SettingGroupItem, SettingPage, apiVersion } from "obsidian";
 import { feedbackUrl, platformName, type FeedbackKind } from "./services/feedback";
-import { RecurringExpense } from "./services/planning";
+import { RecurringExpense, unclearBudgetLines } from "./services/planning";
+import { amountHint, readAmountInput } from "./services/amount";
 import type { LedgerNames } from "./services/ledgerFiles";
 import { DEFAULT_INCOME_CATEGORIES } from "./services/ledger";
 import type { TransactionData } from "./services/AIService";
@@ -228,7 +229,7 @@ export class AccountingSettingTab extends PluginSettingTab {
 				type: 'group',
 				heading: tr('Monthly budget', '月度预算'),
 				items: [
-					{ name: tr('Budget', '预算'), desc: tr('One "category amount" per line; "Total" for the month.', '每行“分类 金额”，“总计”设整月。'), aliases: ['budget'], control: { type: 'textarea', key: 'budgetText', placeholder: tr('Total 150000\n餐饮 40000\n交通 12000', '总计 150000\n餐饮 40000\n交通 12000') } }
+					{ name: tr('Budget', '预算'), desc: tr('One "category amount" per line; "Total" for the month.', '每行“分类 金额”，“总计”设整月。'), aliases: ['budget'], control: { type: 'textarea', key: 'budgetText', validate: (value: string) => { const unclear = unclearBudgetLines(value); return unclear.length ? `${unclear.join(' · ')}: ${amountHint()}` : undefined; }, placeholder: tr('Total 150000\n餐饮 40000\n交通 12000', '总计 150000\n餐饮 40000\n交通 12000') } }
 				]
 			},
 			{
@@ -256,7 +257,7 @@ export class AccountingSettingTab extends PluginSettingTab {
 						{ name: tr('On', '启用'), control: { type: 'toggle', key: `recurring.${i}.enabled` } },
 						{ name: tr('Description', '内容'), control: { type: 'text', key: `recurring.${i}.description`, placeholder: tr('Rent', '房租') } },
 						{ name: tr('Category', '分类'), control: { type: 'text', key: `recurring.${i}.category`, placeholder: '居家生活 / 房租' } },
-						{ name: tr('Amount', '金额'), control: { type: 'number', key: `recurring.${i}.amount`, min: 0, step: 'any' } },
+						{ name: tr('Amount', '金额'), control: { type: 'text', key: `recurring.${i}.amount`, validate: (value: string) => (readAmountInput(value) ?? -1) < 0 ? amountHint() : undefined } },
 						{ name: tr('Currency', '币种'), control: { type: 'text', key: `recurring.${i}.currency` } },
 						{ name: tr('Day of month', '每月扣款日'), desc: tr('Short months use their last day.', '短月份按当月最后一天。'), control: { type: 'number', key: `recurring.${i}.day`, min: 1, max: 31, step: 1 } },
 						{ name: tr('Payment method', '支付方式'), control: { type: 'text', key: `recurring.${i}.paymentMethod` } }
@@ -325,7 +326,9 @@ export class AccountingSettingTab extends PluginSettingTab {
 	}
 
 	getControlValue(key: string): unknown {
-		return readPath(this.plugin.settings, key);
+		const value = readPath(this.plugin.settings, key);
+		// The amount is a text box, so 1,280.50 can be pasted and checked.
+		return key.endsWith('.amount') ? text(value) : value;
 	}
 
 	async setControlValue(key: string, value: unknown): Promise<void> {
@@ -333,7 +336,11 @@ export class AccountingSettingTab extends PluginSettingTab {
 		const field = key.split('.').pop() ?? key;
 		let next: unknown = value;
 		if (field === 'baseCurrency' || field === 'defaultInputCurrency' || field === 'currency') next = text(value).trim().toUpperCase();
-		else if (field === 'amount') next = Math.max(0, Number(value) || 0);
+		else if (field === 'amount') {
+			const amount = readAmountInput(text(value));
+			if (amount === null || amount < 0) return;
+			next = amount;
+		}
 		else if (field === 'day') next = Math.min(31, Math.max(1, Math.floor(Number(value)) || 1));
 		else if (typeof value === 'string' && field !== 'budgetText' && field !== 'name') next = value.trim();
 		writePath(s, key, next);

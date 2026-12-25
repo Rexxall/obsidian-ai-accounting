@@ -4,6 +4,7 @@ import { RangeSelect } from './RangeSelect';
 import { dailySeries, monthlySeries } from './services/rangeCompare';
 import { DataService, MonthlyStats, TransactionRecord } from './services/DataService';
 import AccountingPlugin from './main';
+import { amountHint, readAmountInput } from './services/amount';
 import { RenameCategoryModal } from './modals/RenameCategoryModal';
 import { EditTransactionModal } from './modals/EditTransactionModal';
 import { budgetUsage, parseBudgets } from './services/planning';
@@ -369,12 +370,12 @@ export class DashboardView extends ItemView {
             if (!this.plugin.settings.oneLineEntry) {
                 // The field-by-field form, as it has always opened.
                 if (qf) qf.classList.toggle('is-hidden');
-                (qf?.querySelector('input[type="number"]') as HTMLInputElement | null)?.focus();
+                (qf?.querySelector('.aa-amount-input') as HTMLInputElement | null)?.focus();
                 return;
             }
             if (!qf) return;
             this.quickOpen = qf.classList.toggle('is-hidden') === false;
-            qf.querySelector<HTMLInputElement>(this.lineFirst ? '.aa-line-input' : 'input[type="number"]')?.focus();
+            qf.querySelector<HTMLInputElement>(this.lineFirst ? '.aa-line-input' : '.aa-amount-input')?.focus();
         };
 
         // Tabs, scope and period
@@ -623,7 +624,7 @@ export class DashboardView extends ItemView {
         const dateInput = qForm.createEl('input', { type: 'date', attr: { id: 'aa-quick-date', 'aria-label': tr('Date', '交易日期') } });
         const today = new Date();
         dateInput.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-        const amountInput = qForm.createEl('input', { type: 'number', attr: { placeholder: tr('Amount', '金额'), step: '0.01' } });
+        const amountInput = qForm.createEl('input', { type: 'text', cls: 'aa-amount-input', attr: { placeholder: tr('Amount', '金额'), inputmode: 'decimal' } });
         const currInput = qForm.createEl('select');
         ['CNY', 'JPY', 'USD', 'EUR', 'HKD', 'GBP'].forEach(c => { const o = currInput.createEl('option', { text: c, value: c }); if (c === this.plugin.settings.defaultInputCurrency) o.selected = true; });
         const catInput = qForm.createEl('input', { type: 'text', attr: { placeholder: tr('Category', '分类') } });
@@ -648,9 +649,12 @@ export class DashboardView extends ItemView {
         const addBtn = qForm.createEl('button', { text: tr('Add', '添加'), cls: 'mod-cta' });
         addBtn.onclick = async () => {
             const date = dateInput.value || localDate();
-            const amount = parseFloat(amountInput.value || '0');
+            const amount = readAmountInput(amountInput.value);
             const currency = currInput.value || this.plugin.settings.defaultInputCurrency;
-            if (!amount || amount <= 0) return;
+            if (!amount || amount <= 0) {
+                new Notice(amount === null && amountInput.value.trim() ? amountHint() : tr('Enter a valid amount.', '请输入有效金额'));
+                return;
+            }
             const yearMonth = `${date.slice(0, 4)}-${date.slice(5, 7)}`;
             const fx = await this.rateFor(amount, currency, date);
             if (!fx) return;
@@ -1588,12 +1592,13 @@ export class DashboardView extends ItemView {
                             const ownerInput = userInputs[ownerId];
                             this.plugin.settings.users.forEach(u => {
                                 if (u.id !== ownerId && userChecks[u.id]?.checked && userInputs[u.id]) {
-                                    othersTotal += parseFloat(userInputs[u.id]!.value || '0');
+                                    othersTotal += userInputs[u.id]!.value.trim() ? readAmountInput(userInputs[u.id]!.value) ?? NaN : 0;
                                 }
                             });
                             if (ownerInput) {
                                 const remainder = tx.amount - othersTotal;
-                                ownerInput.value = Math.max(0, remainder).toFixed(2);
+                                // Blank while another member's amount is not clear.
+                                ownerInput.value = Number.isNaN(remainder) ? '' : Math.max(0, remainder).toFixed(2);
                             }
                         };
 
@@ -1606,7 +1611,7 @@ export class DashboardView extends ItemView {
                             participants.forEach(u => {
                                 if (u.id !== ownerId && userInputs[u.id]) {
                                     userInputs[u.id]!.value = splitAmount.toFixed(2);
-                                    othersTotal += parseFloat(splitAmount.toFixed(2));
+                                    othersTotal += Number(splitAmount.toFixed(2));
                                 }
                             });
                             const ownerInput = userInputs[ownerId];
@@ -1625,7 +1630,7 @@ export class DashboardView extends ItemView {
                             label.createSpan({ text: u.name + (isOwner ? tr(' (payer)', ' (付款方)') : '') });
                             userChecks[u.id] = chk;
 
-                            const input = row.createEl('input', { type: 'number', cls: 'aa-split-amount', attr: { step: '0.01', min: '0' } });
+                            const input = row.createEl('input', { type: 'text', cls: 'aa-split-amount', attr: { inputmode: 'decimal' } });
                             userInputs[u.id] = input;
 
                             if (isOwner) {
@@ -1657,8 +1662,8 @@ export class DashboardView extends ItemView {
                             
                             for (const u of this.plugin.settings.users) {
                                 if (u.id !== ownerId && userChecks[u.id]?.checked && userInputs[u.id]) {
-                                    const val = parseFloat(userInputs[u.id]!.value);
-                                    if (isNaN(val) || val < 0) {
+                                    const val = readAmountInput(userInputs[u.id]!.value);
+                                    if (val === null || val < 0) {
                                         new Notice(tr(`Enter a valid amount for ${u.name}.`, `请为 ${u.name} 输入有效金额`));
                                         return;
                                     }
@@ -1740,7 +1745,7 @@ export class DashboardView extends ItemView {
                 const catInput = catTd.createEl('input', { type: 'text', attr: { placeholder: tr('Category', '分类') } });
 
                 const amountTd = addRow.createEl('td');
-                const amountInput = amountTd.createEl('input', { type: 'number', attr: { placeholder: `${tr('Amount', '金额')} (${this.displayCurrency})`, step: '0.01' } });
+                const amountInput = amountTd.createEl('input', { type: 'text', attr: { placeholder: `${tr('Amount', '金额')} (${this.displayCurrency})`, inputmode: 'decimal' } });
 
                 const payTd = addRow.createEl('td', { cls: 'hide-mobile', attr: { 'data-hide': 'mobile' } });
                 const payInput = payTd.createEl('input', { type: 'text', attr: { placeholder: tr('Payment method', '支付方式') } });
@@ -1750,9 +1755,9 @@ export class DashboardView extends ItemView {
                 setIcon(saveBtn, 'plus-circle');
 
                 const handleAdd = async () => {
-                    const amount = parseFloat(amountInput.value);
+                    const amount = readAmountInput(amountInput.value);
                     if (!amount || amount <= 0) {
-                        new Notice(tr('Enter a valid amount.', '请输入有效金额'));
+                        new Notice(amount === null && amountInput.value.trim() ? amountHint() : tr('Enter a valid amount.', '请输入有效金额'));
                         return;
                     }
                     const desc = descInput.value || '未命名交易';
@@ -2347,7 +2352,13 @@ export class DashboardView extends ItemView {
             const updatedTx = { ...tx };
 
             if (field === 'amount') {
-                updatedTx.amount = parseFloat(newValue) || tx.amount;
+                const typed = readAmountInput(newValue);
+                if (newValue.trim() && typed === null) {
+                    new Notice(amountHint(), 7000);
+                    restore();
+                    return;
+                }
+                updatedTx.amount = typed || tx.amount;
                 updatedTx.baseAmount = updatedTx.amount * (tx.rate || 1);
             } else if (field === 'description') {
                 updatedTx.description = newValue || tx.description;

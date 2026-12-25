@@ -1,5 +1,6 @@
 import { App, Modal, Setting } from 'obsidian';
 import { tr } from '../i18n';
+import { readRateInput } from '../services/amount';
 
 export interface MissingRate {
     currency: string;
@@ -39,14 +40,13 @@ export class ManualRateModal extends Modal {
                 .setName(`1 ${m.currency} = ? ${this.base}`)
                 .setDesc(m.hint ? tr(`${m.date} · filled in with the rate from ${m.hint.date}`, `${m.date} · 已先填 ${m.hint.date} 的汇率`) : m.date)
                 .addText(text => {
-                    text.inputEl.type = 'number';
-                    text.inputEl.step = 'any';
-                    text.inputEl.min = '0';
+                    text.inputEl.inputMode = 'decimal';
                     text.inputEl.addClass('ap-num');
                     if (this.rates[i] !== null) text.setValue(String(this.rates[i]));
                     text.onChange(value => {
-                        const n = Number(value);
-                        this.rates[i] = value.trim() && Number.isFinite(n) && n > 0 ? n : null;
+                        const rate = this.rates[i] = readRateInput(value);
+                        text.inputEl.toggleClass('is-flagged', !!value.trim() && rate === null);
+                        text.inputEl.title = value.trim() && rate === null ? tr('Write the rate like 0.0485.', '汇率请写成 0.0485 这样。') : '';
                         check();
                     });
                     if (i === 0) window.setTimeout(() => text.inputEl.select(), 0);

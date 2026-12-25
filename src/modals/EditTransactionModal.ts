@@ -2,6 +2,7 @@ import { Modal, App, Setting, Notice } from 'obsidian';
 import { tr } from '../i18n';
 import AccountingPlugin from '../main';
 import { TransactionRecord } from '../services/DataService';
+import { amountHint, readAmountInput } from '../services/amount';
 
 export class EditTransactionModal extends Modal {
     private tx: TransactionRecord;
@@ -25,12 +26,13 @@ export class EditTransactionModal extends Modal {
         let date = this.tx.date;
         let description = this.tx.description;
         let category = this.tx.category;
-        let amount = this.tx.amount;
+        // Null while the box holds something that is not clearly an amount.
+        let amount: number | null = this.tx.amount;
         let paymentMethod = this.tx.paymentMethod || '';
         // Save stays off until something is changed, so opening and closing an entry never rewrites it.
         let saveBtn: HTMLButtonElement | undefined;
         const markChanged = () => {
-            if (saveBtn) saveBtn.disabled = date === this.tx.date && description === this.tx.description && category === this.tx.category
+            if (saveBtn) saveBtn.disabled = amount === null || date === this.tx.date && description === this.tx.description && category === this.tx.category
                 && amount === this.tx.amount && paymentMethod === (this.tx.paymentMethod || '');
         };
 
@@ -47,11 +49,11 @@ export class EditTransactionModal extends Modal {
             .setName(tr('Category', '分类'))
             .addText(text => text.setValue(category).onChange(v => { category = v; markChanged(); }));
 
-        new Setting(contentEl)
+        const amountSetting = new Setting(contentEl)
             .setName(tr('Amount', '金额'))
-            .addText(text => text.setValue(amount.toString()).onChange(v => {
-                const val = parseFloat(v);
-                if (!isNaN(val)) amount = val;
+            .addText(text => text.setValue(this.tx.amount.toString()).onChange(v => {
+                amount = readAmountInput(v);
+                amountSetting.setDesc(amount === null ? amountHint() : '');
                 markChanged();
             }));
 
@@ -83,6 +85,7 @@ export class EditTransactionModal extends Modal {
         saveBtn = btnDiv.createEl('button', { text: tr('Save', '保存'), cls: 'mod-cta' });
         markChanged();
         saveBtn.onclick = async () => {
+            if (amount === null) return;
             try {
             if (date !== this.tx.date && !(await this.plugin.ensureRates([{ currency: this.tx.currency, date }]))) return;
             const rate = date === this.tx.date ? this.tx.rate : await this.plugin.fxService.getExchangeRate(this.tx.currency, this.plugin.settings.baseCurrency, date);

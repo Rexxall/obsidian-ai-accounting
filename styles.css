@@ -892,7 +892,7 @@
 .aa-review-modal .aa-review-field.is-description { grid-column: 1 / -1; }
 .aa-review-modal .aa-cell-input { width: 100%; min-width: 0; }
 .aa-review-modal .aa-cell-input.is-amount { text-align: right; font-variant-numeric: tabular-nums; }
-.aa-modal.aa-review-modal input.aa-cell-input.is-flagged { box-shadow: 0 0 0 1px var(--ap-warn); background-color: var(--ap-warn-soft); }
+.aa-modal.aa-rate-modal input.is-flagged, .aa-modal.aa-review-modal input.aa-cell-input.is-flagged { box-shadow: 0 0 0 1px var(--ap-warn); background-color: var(--ap-warn-soft); }
 .aa-review-modal .aa-review-summary { margin: 10px 0 8px; font-size: var(--font-ui-small); }
 .aa-review-modal .aa-review-summary span:first-child { color: var(--ap-label); font-weight: 600; }
 
