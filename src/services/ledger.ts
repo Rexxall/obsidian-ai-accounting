@@ -174,9 +174,10 @@ export function sameEntry(row: Row, tx: Row): boolean {
  * An entry an earlier reading of a statement saved with the other sign (0.11.0 read some refunds as spending):
  * a statement entry of the same day, text, currency and size, saved as spending where the row is a refund.
  */
-export function flippedTwin(row: Row, tx: Row & { category?: string }): boolean {
+export function flippedTwin(row: Row & { category?: string }, tx: Row & { category?: string }): boolean {
     const a = Number(row.amount);
-    return !!tx.id?.startsWith('csv-') && Number.isFinite(a) && a < 0 && tx.amount > 0 && entryKind({ amount: tx.amount, category: tx.category ?? '' }) === 'expense'
+    return !!tx.id?.startsWith('csv-') && Number.isFinite(a) && entryKind({ amount: a, category: row.category ?? '' }) === 'refund'
+        && tx.amount > 0 && entryKind({ amount: tx.amount, category: tx.category ?? '' }) === 'expense'
         && tx.date === row.date && (tx.description ?? '') === (row.description ?? '') && tx.currency === row.currency && Math.abs(tx.amount + a) < 0.005;
 }
 
@@ -242,12 +243,13 @@ type Edited = { date: string; description?: string; category: string; amount: nu
 export type RowChange = { date?: string; description?: string; currency?: string; paymentMethod?: string; category?: string; categoryIncome?: boolean; size?: number; removed?: boolean };
 
 /**
- * A name for each row of a reading that stays the same whichever way the statement is read: its date, text, size
- * and currency, plus a count for identical lines. The rows' order may change between readings; these names do not.
+ * A Flip can move a row between spending and income, but never changes its place in the file.
+ * For rows without that place, use the date, text, size and currency, plus a count for identical lines.
  */
-export function rowKeys(rows: { date: string; description?: string; amount: number; currency?: string }[], isIncome: (index: number) => boolean = () => false, flipped = false): string[] {
+export function rowKeys(rows: { date: string; description?: string; amount: number; currency?: string; sourceIndex?: number }[], isIncome: (index: number) => boolean = () => false, flipped = false): string[] {
     const seen = new Map<string, number>();
     return rows.map((row, i) => {
+        if (row.sourceIndex !== undefined) return String(row.sourceIndex);
         // Money out or in, as the statement reads the first way round: a Flip turns both, so this stays the same and
         // keeps a charge and a same-size return on one day apart.
         const way = (isIncome(i) ? -1 : Math.sign(Number(row.amount)) || 1) * (flipped ? -1 : 1);

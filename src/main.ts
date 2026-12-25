@@ -474,7 +474,7 @@ export default class AccountingPlugin extends Plugin {
 		// Each row's name across Flips, from the rows as read (before anything the person changed is put back).
 		const spending = statement.rows.length;
 		const isIncomeRow = (i: number) => i >= spending;
-		const keys = rowKeys(rows, isIncomeRow, flip);
+		const keys = rowKeys([...statement.rows, ...statement.incomeRows], isIncomeRow, flip);
 		let carried: Map<number, boolean> = new Map();
 		if (carry) {
 			// Read again after Flip: keep what the person changed in the review and the AI's earlier suggestions; ask nothing new.
@@ -489,7 +489,7 @@ export default class AccountingPlugin extends Plugin {
 			});
 			if (origins.some(o => o === 'none')) aiNote = tr('Read the other way round. Rows that are now spending are left for you; nothing was sent to AI again.', '已反转。变成支出的几笔留给你选，没有再发给 AI。');
 		}
-		const questions: CategoryQuestion[] = carry ? [] : statement.rows.flatMap((row, i) => origins[i] === 'none' ? [{ i, text: row.description, amount: row.amount, currency: row.currency, ...(row.hint ? { hint: row.hint } : {}) }] : []);
+		const questions: CategoryQuestion[] = carry ? [] : statement.rows.flatMap((row, i) => origins[i] === 'none' && !row.localOnly ? [{ i, text: row.description, amount: row.amount, currency: row.currency, ...(row.hint ? { hint: row.hint } : {}) }] : []);
 		if (questions.length && this.aiService.services(false).length) {
 			const progress = new TaskProgress(tr(`Filing ${questions.length} rows from ${name}`, `给 ${name} 的 ${questions.length} 笔分类`), 'aa');
 			progress.step(tr('Asking for categories…', '请 AI 建议分类…'), 1, 2);

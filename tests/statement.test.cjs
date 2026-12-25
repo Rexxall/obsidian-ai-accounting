@@ -439,3 +439,14 @@ test('mixed Amount rows can flip when column signs are missing or conflict',()=>
  const fixed=readStatement(header+'2026-12-01,Expense,BUS,25,,\n2026-12-02,Deposit,BONUS,,,40\n','USD');
  assert.equal(fixed.signed,undefined);
 });
+test('Running balances outweigh the majority sign of Income',()=>{
+ const s=readStatement('Date,Type,Description,Amount,Balance\n2026-12-01,Income,Pay,100,1100\n2026-12-02,Income,Adjustment,-20,1080\n2026-12-03,Income,Correction,-10,1070','USD');
+ assert.deepEqual(plain(s.incomeRows.map(r=>r.amount)),[100,-20,-10]);
+ assert.equal(s.incomeRows.reduce((sum,r)=>sum+r.amount,0),70);
+ assert.equal(s.signed,undefined);
+});
+test('Populated Debit columns outweigh the fallback Expense sign',()=>{
+ const s=readStatement('Date,Type,Description,Amount,Debit,Credit\n2026-12-01,Expense,Food,25,25,\n2026-12-02,Expense,Fare,5,5,\n2026-12-03,Expense,Shop,-20,,','USD');
+ assert.deepEqual(plain(s.rows.map(r=>r.amount)),[25,5,-20]);
+ assert.equal(s.rows.reduce((sum,r)=>sum+r.amount,0),10);
+});

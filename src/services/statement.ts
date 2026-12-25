@@ -13,6 +13,10 @@ export interface StatementRow {
     paymentMethod: string;
     /** The statement's own category (Alipay has one), passed on as a hint. */
     hint: string;
+    /** Place in the file before a Flip can reorder spending and income. */
+    sourceIndex?: number;
+    /** The mixed columns leave the direction uncertain. Keep this row on the device. */
+    localOnly?: boolean;
 }
 
 export interface Statement {
@@ -312,13 +316,21 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         return OUT.test(dir) ? [value < 0] : IN.test(dir) ? [value > 0] : [];
     });
     const fromLabels = labelled.length && labelled.every(x => x === labelled[0]) ? { spendingIsNegative: labelled[0]!, from: 'labels' as const } : null;
-    const sign = !signed && !mixed ? null : fromColumns ?? fromLabels ?? signOf(
+    const sign = !signed && !mixed && !(typeSigns.size && map.balance !== -1) ? null : fromColumns ?? fromLabels ?? signOf(
         signedRows.map(row => parseAmount(cell(row, 'amount'))),
         signedRows.map(row => parseAmount(cell(row, 'balance'))),
         signedRows.map(row => statusRefund(row) ? 'refund' : `${cell(row, 'counterparty')} ${cell(row, 'item')}`),
         source === 'card',
         signedRows.map(row => normalizeDate(cell(row, 'date')) ?? '')
     );
+    // A matching debit or credit, or the balance moving with Amount, outweighs a count of reversals.
+    const direction = fromColumns ?? (sign?.from === 'balance' ? sign : null);
+    if (direction) {
+        const expense = direction.spendingIsNegative ? -1 : 1;
+        if (typeSigns.has('expense')) typeSigns.set('expense', expense);
+        if (typeSigns.has('income')) typeSigns.set('income', -expense);
+    }
+    const uncertain = mixed && !direction && !fromLabels;
     const flip = signed && !!options.flip;
     const spendingIsNegative = (sign?.spendingIsNegative ?? false) !== flip;
 
@@ -326,16 +338,18 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
     if (signed) out.signed = true;
     if (signed && sign) out.signFrom = sign.from;
     if (flip) out.flipped = true;
-    for (const row of body) {
+    for (const [sourceIndex, row] of body.entries()) {
         const date = normalizeDate(cell(row, 'date'));
         if (!date || SKIP_STATUS.test(cell(row, 'status'))) { out.skipped++; continue; }
         let amount: number | null;
         let transfer = false;
         let income = false;
+        let localOnly = false;
         if (useAmount(row) && map.direction !== -1 && !bySign(row)) {
             const value = parseAmount(cell(row, 'amount'));
             const dir = cell(row, 'direction');
             if (value === null) { out.skipped++; continue; }
+            transfer = TRANSFER_WORD.test(dir);
             if (statusRefund(row)) amount = -Math.abs(value);
             else if (IN.test(dir)) {
                 // A refund shows up as income with the word in the status or item; anything else is income.
@@ -356,8 +370,10 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         } else {
             const value = parseAmount(cell(row, 'amount'));
             if (value === null) { out.skipped++; continue; }
-            const refund = REFUND.test(`${cell(row, 'counterparty')} ${cell(row, 'item')}`);
+            const text = `${cell(row, 'counterparty')} ${cell(row, 'item')}`;
+            const refund = REFUND.test(text);
             const type = cell(row, 'direction').toLowerCase();
+            localOnly = uncertain && !explicit(row) && !statusRefund(row) && !refund && !PLAIN_DIRECTION.test(type);
             if (value * (typeSigns.get(type) ?? 0) < 0) {
                 income = type === 'income';
                 amount = -Math.abs(value);
@@ -365,6 +381,9 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
             else if (explicit(row)) {
                 income = !refund && IN.test(cell(row, 'direction'));
                 amount = refund ? -Math.abs(value) : Math.abs(value);
+            } else if (localOnly && (/^direct\s+deposit$/.test(type) || MONEY_IN.test(text))) {
+                income = true;
+                amount = Math.abs(value);
             } else if (spendingIsNegative) {
                 if (value > 0 && !refund) { amount = value; income = true; }
                 else amount = -value;
@@ -375,6 +394,8 @@ export function readStatement(text: string, defaultCurrency: string, defaultMeth
         const description = [cell(row, 'counterparty'), cell(row, 'item')].filter(part => part && part !== '/').join(' · ');
         const currency = cell(row, 'currency').toUpperCase();
         (income ? out.incomeRows : out.rows).push({
+            ...(signed ? { sourceIndex } : {}),
+            ...(localOnly ? { localOnly } : {}),
             date,
             description: description || cell(row, 'hint') || '—',
             amount: Math.round(amount * 100) / 100,
