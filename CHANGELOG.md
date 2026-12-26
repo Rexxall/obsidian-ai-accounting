@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0
+
+- Importing a refund from one card no longer rewrites the same purchase made with another card. When neither side names a card, the review offers *Not the same: enter as new*.
+- Amounts such as `1,280.50` are read in full everywhere you can type one. An amount that could mean two things is asked for instead of guessed.
+- After you change the report currency, earlier entries are converted at their day's rate instead of being added as they are. Your ledger files are not rewritten. Entries without a rate are left out of the totals until you enter one.
+- The Ledger view for Bases totals each currency separately.
+- A statement that only has pay is read as income and stays on your device.
+- Alipay refunds and refunds in separate Debit and Credit columns now come off spending.
+- Renaming a category works on every entry the plugin wrote.
+- Japanese bank and card statements saved in Shift_JIS can be imported.
+
 ## 0.11.2
 
 - **Importing a statement never turns a saved expense into something else.** Only a real refund can correct an earlier expense; an income reversal is entered as its own row.

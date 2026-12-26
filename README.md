@@ -180,6 +180,8 @@ The plugin makes no other network requests.
 
 Build commands, generated styles, CI, releases and issue reporting: [CONTRIBUTING.md](CONTRIBUTING.md).
 
+<b>0.12.0</b>: Amounts such as `1,280.50` are read in full, a refund from one card no longer changes another card's purchase, and earlier entries are converted when you change the report currency. Full list in [CHANGELOG.md](CHANGELOG.md).
+
 <b>0.11.2</b>: Importing a statement no longer turns a saved expense into something else, and pay, transfers and unclear rows stay on this computer. Full list in [CHANGELOG.md](CHANGELOG.md).
 
 <b>0.11.1</b>: Statements with signed amounts are read by their sign again, as in 0.10.1; the ledger's add row is in the page's currency again; fixes for drafts, splits, shared folders and one-line amounts. Full list in [CHANGELOG.md](CHANGELOG.md).
