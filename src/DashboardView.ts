@@ -90,7 +90,6 @@ export class DashboardView extends ItemView {
     private analysisOpen = false; // "By period" panel in the ledger tab
     selectedDailyCategory: string | null = null; // Primary category in Transactions tab
     selectedSecondaryCategory: string | null = null; // Secondary category in Transactions tab
-    selectedTransactionDate: string | null = null; // Selected date in Transactions view (when scope > day)
 
     constructor(leaf: WorkspaceLeaf, plugin: AccountingPlugin) {
         super(leaf);
@@ -1062,13 +1061,19 @@ export class DashboardView extends ItemView {
         }
     }
 
+    /** The day, month or year on screen, as ledger dates start: the list and new entries always follow it. */
+    private viewedPeriod(): string {
+        return localDate(this.currentDate).slice(0, this.chartScope === 'day' ? 10 : this.chartScope === 'month' ? 7 : 4);
+    }
+
     private adjustDate(delta: number) {
         if (this.chartScope === 'day') {
             this.currentDate.setDate(this.currentDate.getDate() + delta);
-        } else if (this.chartScope === 'month') {
-            this.currentDate.setMonth(this.currentDate.getMonth() + delta);
-        } else if (this.chartScope === 'year') {
-            this.currentDate.setFullYear(this.currentDate.getFullYear() + delta);
+        } else {
+            // The 31st of a shorter month is its last day, not a day of the month after.
+            const day = this.currentDate.getDate();
+            const [y, m] = [this.currentDate.getFullYear(), this.currentDate.getMonth() + delta * (this.chartScope === 'year' ? 12 : 1)];
+            this.currentDate = new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
         }
         this.selectedPrimaryCategory = null;
         this.selectedDailyCategory = null;
@@ -1194,17 +1199,7 @@ export class DashboardView extends ItemView {
         });
 
         // Determine active selection
-        let activeKey = this.selectedTransactionDate;
-        if (this.chartScope === 'day') {
-            const yyyy_mm_dd = `${this.currentDate.getFullYear()}-${(this.currentDate.getMonth() + 1).toString().padStart(2, '0')}-${this.currentDate.getDate().toString().padStart(2, '0')}`;
-            if (!activeKey || !sortedItems.includes(activeKey)) activeKey = yyyy_mm_dd;
-        } else if (this.chartScope === 'month') {
-            const yyyy_mm = `${this.currentDate.getFullYear()}-${(this.currentDate.getMonth() + 1).toString().padStart(2, '0')}`;
-            if (!activeKey || activeKey.length > 7) activeKey = yyyy_mm;
-        } else {
-            const yyyy = this.currentDate.getFullYear().toString();
-            if (!activeKey || activeKey.length > 4) activeKey = yyyy;
-        }
+        const activeKey = this.viewedPeriod();
 
         sortedItems.forEach(key => {
             const amount = itemAmounts[key] || 0;
@@ -1214,7 +1209,8 @@ export class DashboardView extends ItemView {
 
             row.onclick = () => {
                 if (this.chartScope === 'day') {
-                    this.currentDate = new Date(key);
+                    const [y = 0, m = 1, d = 1] = key.split('-').map(Number);
+                    this.currentDate = new Date(y, m - 1, d);
                 } else if (this.chartScope === 'month') {
                     const parts = key.split('-');
                     const y = parseInt(parts[0] || '0');
@@ -1223,7 +1219,6 @@ export class DashboardView extends ItemView {
                 } else {
                     this.currentDate = new Date(parseInt(key), 0, 1);
                 }
-                this.selectedTransactionDate = key;
                 this.selectedDailyCategory = null;
                 void this.render();
             };

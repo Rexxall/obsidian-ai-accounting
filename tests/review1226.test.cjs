@@ -111,6 +111,19 @@ test('a split looks in the file the entry came from, also after the first member
 });
 
 const view=(extra={})=>Object.assign(Object.create(DashboardView.prototype),{chartScope:'month',currentDate:new Date(2026,9,1),selectedUserId:'all'},extra);
+test('after moving to another month, the list and new entries are in that month',()=>{
+ const v=view({selectedTransactionDate:'2026-10'});
+ v.adjustDate(1);
+ assert.equal(v.viewedPeriod(),'2026-11');
+ v.chartScope='year';assert.equal(v.viewedPeriod(),'2026');
+ v.chartScope='day';assert.equal(v.viewedPeriod(),'2026-11-01');
+});
+test('one month on from the 31st is the next month, and back again',()=>{
+ const v=view({currentDate:new Date(2026,0,31)});
+ v.adjustDate(1);assert.equal(v.viewedPeriod(),'2026-02');
+ v.currentDate=new Date(2026,11,31);v.adjustDate(-1);assert.equal(v.viewedPeriod(),'2026-11');
+ v.currentDate=new Date(2028,1,29);v.chartScope='year';v.adjustDate(1);assert.equal(v.currentDate.getMonth(),1);
+});
 test('an entry goes to the member shown when it was entered, not the one shown when the rate arrives',async()=>{
  const saved=[];
  const v=view({selectedUserId:'a'});
