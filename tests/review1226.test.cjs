@@ -180,3 +180,21 @@ test('an old service without a key does not pick up the key moved for another ad
  moveKeys(s.aiServices,keys);
  assert.equal(keyFor(s.aiServices[0],keys),'a-test');assert.equal(keyFor(s.aiServices[1],keys),null);
 });
+const {readKey,resolveProvider}=load('src/vendor/rex-ai-kit/index.ts');
+test('an old service at its own address that was given the shared key name keeps reading that key, also after a reload',()=>{
+ for(const [provider,name] of [['deepseek','deepseek-api-key'],['openai','openai-api-key'],['custom','custom-ai-api-key'],['gemini','gemini-api-key']]){
+  const defaults={users:[],aiServices:[]},at='https://proxy.example/v1';
+  const s=migrateSettings({apiEndpoints:[{id:'1',name:'Chosen',provider,endpoint:at,apiKeySecret:name,model:'m',enabled:true},{id:'2',name:'Never',provider,endpoint:'https://other.example/v1',model:'m',enabled:true}]},defaults);
+  const keys=store({[name]:'chosen-test'});
+  const readNow=svc=>readKey(keys,resolveProvider(svc.ai)); // what a request does
+  const check=(services,when)=>{
+   assert.equal(services[0].ai.provider,provider);assert.equal(services[0].ai.baseUrl,at);
+   assert.equal(services[0].ai.secretName,name,`${provider} ${when}: the choice is on record`);
+   assert.equal(readNow(services[0],keys),'chosen-test',`${provider} ${when}`);
+   assert.equal(readNow(services[1],keys),null,`${provider} ${when}: never chosen`);
+  };
+  moveKeys(s.aiServices,keys);check(s.aiServices,'after the update');
+  const again=migrateSettings(JSON.parse(JSON.stringify(s)),defaults);
+  assert.equal(moveKeys(again.aiServices,keys),false);check(again.aiServices,'after a reload');
+ }
+});

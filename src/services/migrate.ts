@@ -93,8 +93,11 @@ function toService(ep: LegacyEndpoint): MigratedService {
     const named = lower && lower !== provider?.name.toLowerCase() && lower !== ai.provider ? ep.name.trim() : '';
     const svc: MigratedService = { id: ep.id, name: named, enabled: ep.enabled, vision: !provider?.localAgent && (ep.vision ?? true), ai };
     if (ep.apiKey && !ep.apiKeySecret) svc.plainKey = ep.apiKey;
-    // The shared name may hold the key of another address; one without a key gets a name of its own to fill in.
-    else if (ownAddress(svc) && provider?.needsKey && !ai.secretName) ai.secretName = `ai-accounting-endpoint-${ep.id}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    else if (ownAddress(svc) && provider?.needsKey) {
+        // The shared name may hold the key of another address, so it is used only when it was chosen for this one, and
+        // then written down as chosen. A service that never had a key gets a name of its own to fill in.
+        ai.secretName = ep.apiKeySecret?.trim() || `ai-accounting-endpoint-${ep.id}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    }
     return svc;
 }
 
