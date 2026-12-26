@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Recommended models are up to date: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.2 Sol. A model you already chose stays as it is.
+
 ## 0.12.0
 
 - Importing a refund from one card no longer rewrites the same purchase made with another card. When neither side names a card, the review offers *Not the same: enter as new*.
