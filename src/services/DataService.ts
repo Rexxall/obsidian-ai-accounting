@@ -465,7 +465,7 @@ export class DataService {
             });
             this.fileCache.delete(file.path);
             if (afterWrite) await afterWrite(file, rows);
-            else await this.updateMonthlyFileVisuals(file);
+            else await this.refreshReport(file);
         }
     }
 
@@ -691,25 +691,59 @@ export class DataService {
             });
             this.fileCache.delete(file.path);
         } catch (error) {
-            for (const record of added) {
-                let target: TFile;
-                try {
-                    target = await this.removeTransactionRow(record);
-                } catch {
-                    new Notice(tr(`Split failed. Check ${record.sourcePath} for a remaining share before retrying.`, `分账失败。重试前请核对 ${record.sourcePath} 中是否还留有分账记录。`), 10000);
-                    continue;
-                }
-                try {
-                    await this.updateMonthlyFileVisuals(target);
-                } catch {
-                    new Notice(tr(`The share was removed, but the report for ${target.path} could not be refreshed.`, `分账记录已删除，但 ${target.path} 的报表刷新失败。`), 10000);
-                }
-            }
+            await this.takeBack(added);
             throw error;
         }
 
         // 5. Trigger update for original file to fix charts/stats
         await this.updateMonthlyFileVisuals(file);
+    }
+
+    /** Removes the shares a split that failed had already written, and says so when one could not be removed. */
+    private async takeBack(added: TransactionRecord[]) {
+        for (const record of added) {
+            let target: TFile;
+            try {
+                target = await this.removeTransactionRow(record);
+            } catch {
+                new Notice(tr(`Split failed. Check ${record.sourcePath} for a remaining share before retrying.`, `分账失败。重试前请核对 ${record.sourcePath} 中是否还留有分账记录。`), 10000);
+                continue;
+            }
+            try {
+                await this.updateMonthlyFileVisuals(target);
+            } catch {
+                new Notice(tr(`The share was removed, but the report for ${target.path} could not be refreshed.`, `分账记录已删除，但 ${target.path} 的报表刷新失败。`), 10000);
+            }
+        }
+    }
+
+    /** One even share per member; all of them are written or none. */
+    public async appendSplit(yearMonth: string, share: TransactionRecord, userIds: string[]) {
+        const added: TransactionRecord[] = [];
+        const files = new Set<TFile>();
+        try {
+            for (const userId of userIds) {
+                const record = { ...share, id: newRecordId() };
+                await this.appendBatchToMonthlyReport(yearMonth, [record], userId, async (file, [sourceRow]) => {
+                    added.push({ ...record, sourcePath: file.path, sourceRow });
+                    files.add(file);
+                });
+            }
+        } catch (error) {
+            await this.takeBack(added);
+            throw error;
+        }
+        for (const file of files) await this.refreshReport(file);
+    }
+
+    /** Updates a report after its entries were saved: a failure here must not read as if the entries were not. */
+    private async refreshReport(file: TFile) {
+        try {
+            await this.updateMonthlyFileVisuals(file);
+        } catch (error) {
+            console.error('AI Accounting: could not refresh a report.', error);
+            new Notice(tr(`The entry is saved, but the report in ${file.path} could not be refreshed.`, `账目已保存，但 ${file.path} 的报表刷新失败。`), 10000);
+        }
     }
 
     public async updateTransaction(oldTx: TransactionRecord, newTx: TransactionRecord) {

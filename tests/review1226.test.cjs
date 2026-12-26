@@ -84,8 +84,40 @@ test('links follow only the ledgers that were renamed',()=>{
 });
 
 const three=[{id:'a',name:'A',folder:'A'},{id:'b',name:'B',folder:'B'},{id:'c',name:'C',folder:'C'}];
+test('an even split that stops half-way is taken back, so entering it again does not repeat it',async()=>{
+ const {app,contents,service}=vault({},{users:three});
+ const process=app.vault.process;
+ app.vault.process=async(file,fn)=>{if(file.path.startsWith('C/'))throw Error('write failed');await process(file,fn);};
+ await assert.rejects(service.appendSplit('2026-09',tx,['a','b','c']),/write failed/);
+ assert.doesNotMatch([...contents.values()].join('\n'),/Coffee/);
+ app.vault.process=process;
+ await service.appendSplit('2026-09',tx,['a','b','c']);
+ assert.equal([...contents.values()].join('\n').match(/\| Coffee \|/g).length,3);
+});
+test('an entry that was saved is not reported as failed when only its report could not be refreshed',async()=>{
+ const {contents,service}=vault();
+ service.updateMonthlyFileVisuals=async()=>{throw Error('report failed');};
+ notices.length=0;
+ await service.appendBatchToMonthlyReport('2026-09',[tx],'default');
+ assert.match(contents.get('Finance/Ledger 2026-09.md'),/Coffee/);
+ assert.equal(notices.length,1);
+});
 
 const view=(extra={})=>Object.assign(Object.create(DashboardView.prototype),{chartScope:'month',currentDate:new Date(2026,9,1),selectedUserId:'all'},extra);
+test('an entry goes to the member shown when it was entered, not the one shown when the rate arrives',async()=>{
+ const saved=[];
+ const v=view({selectedUserId:'a'});
+ v.plugin={settings:{currentUser:'a',users:three,baseCurrency:'JPY'},dataService:{appendBatchToMonthlyReport:async(month,rows,userId)=>saved.push([month,userId]),appendSplit:async(month,row,ids)=>saved.push([month,...ids])}};
+ v.rateFor=async()=>{v.selectedUserId='b';return {baseAmount:1,rate:1};};
+ const entry={date:'2026-09-19',description:'x',category:'Food',amount:1,currency:'USD',paymentMethod:'Cash'};
+ assert.equal(await v.enter(entry),true);
+ assert.equal(await v.enter(entry,['a','c']),true);
+ assert.deepEqual(plain(saved),[['2026-09','a'],['2026-09','a','c']]);
+ v.plugin.dataService.appendBatchToMonthlyReport=async()=>{throw Error('disk full');};
+ notices.length=0;
+ assert.equal(await v.enter(entry),false,'the form keeps what was typed');
+ assert.deepEqual(notices,['disk full']);
+});
 
 const {migrateSettings,moveKeys}=load('src/services/migrate.ts');
 const store=init=>{const m={...init};return {m,getSecret:n=>m[n]??null,setSecret:(n,v)=>{m[n]=v;}};};

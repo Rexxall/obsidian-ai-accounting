@@ -667,39 +667,14 @@ export class DashboardView extends ItemView {
                 new Notice(amount === null && amountInput.value.trim() ? amountHint() : tr('Enter a valid amount.', '请输入有效金额'));
                 return;
             }
-            const yearMonth = `${date.slice(0, 4)}-${date.slice(5, 7)}`;
-            const isSplit = kind === 'expense' && splitCheckbox.checked;
-            const users = this.plugin.settings.users;
-            const fx = await this.rateFor(amount, currency, date, isSplit && users.length > 0 ? users.map(u => u.id) : [this.entryUserId()]);
-            if (!fx) return;
-            const { baseAmount, rate } = fx;
-
-            if (isSplit && users.length > 0) {
-                const splitAmount = amount / users.length;
-                const splitBaseAmount = baseAmount / users.length;
-
-                for (const user of users) {
-                    await this.plugin.dataService.appendBatchToMonthlyReport(
-                        yearMonth,
-                        [{
-                            date,
-                            description: splitDescription(descInput.value),
-                            category: catInput.value || '其他',
-                            amount: splitAmount,
-                            currency,
-                            baseAmount: splitBaseAmount,
-                            rate,
-                            paymentMethod: pmInput.value || '未分类'
-                        }],
-                        user.id
-                    );
-                }
-                new Notice(tr(`Added a split entry for ${users.length} members.`, `已为 ${users.length} 位成员添加 AA 账单`));
-            } else {
-                const category = kind === 'income' ? incomeCategory(incomeSelect.value) : catInput.value || '其他';
-                await this.plugin.dataService.appendBatchToMonthlyReport(yearMonth, [{ date, description: descInput.value || '', category, amount, currency, baseAmount, rate, paymentMethod: pmInput.value || '未分类' }], this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser);
-                new Notice(tr('Added.', '已添加'));
-            }
+            const splitWith = kind === 'expense' && splitCheckbox.checked ? this.plugin.settings.users.map(u => u.id) : [];
+            const category = kind === 'income' ? incomeCategory(incomeSelect.value) : catInput.value || '其他';
+            const description = splitWith.length ? splitDescription(descInput.value) : descInput.value || '';
+            addBtn.disabled = true;
+            const entered = await this.enter({ date, description, category, amount, currency, paymentMethod: pmInput.value || '未分类' }, splitWith);
+            addBtn.disabled = false;
+            if (!entered) return;
+            new Notice(splitWith.length ? tr(`Added a split entry for ${splitWith.length} members.`, `已为 ${splitWith.length} 位成员添加 AA 账单`) : tr('Added.', '已添加'));
 
             amountInput.value = ''; descInput.value = '';
             if (oneLine) this.quickOpen = true;
@@ -806,19 +781,11 @@ export class DashboardView extends ItemView {
         if (entry.amount === null) return;
         input.disabled = true;
         const amount = entry.kind === 'refund' ? -entry.amount : entry.amount;
-        const fx = await this.rateFor(amount, entry.currency, entry.date, [this.entryUserId()]);
-        if (!fx) { input.disabled = false; return; }
-        const userId = this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser;
-        try {
-            await this.plugin.dataService.appendBatchToMonthlyReport(entry.date.slice(0, 7), [{
-                date: entry.date, description: entry.description, category: entry.category || '其他', amount, currency: entry.currency,
-                baseAmount: fx.baseAmount, rate: fx.rate, paymentMethod: entry.paymentMethod || '未分类'
-            }], userId);
-        } catch (error) {
-            new Notice((error as Error).message, 7000);
-            input.disabled = false;
-            return;
-        }
+        const entered = await this.enter({
+            date: entry.date, description: entry.description, category: entry.category || '其他', amount, currency: entry.currency,
+            paymentMethod: entry.paymentMethod || '未分类'
+        });
+        if (!entered) { input.disabled = false; return; }
         new Notice(tr(`Entered: ${entry.description || entry.category || ''} ${this.formatAmount(amount)} ${entry.currency}`, `已入账：${entry.description || entry.category || ''} ${this.formatAmount(amount)} ${entry.currency}`));
         this.quickOpen = true;
         this.focusLineAfterRender = true;
@@ -1059,6 +1026,28 @@ export class DashboardView extends ItemView {
     /** The member a new entry goes to: the one shown, or the current one while all are shown. */
     private entryUserId(): string {
         return this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser;
+    }
+
+    /**
+     * Enters one amount for the member shown when it was entered, or an even share for each member of a split. False
+     * when no rate was given or nothing was saved, so the form keeps what was typed.
+     */
+    private async enter(entry: { date: string; description: string; category: string; amount: number; currency: string; paymentMethod: string }, splitWith: string[] = []): Promise<boolean> {
+        // Read before waiting for a rate: another member can be picked meanwhile.
+        const userId = this.entryUserId();
+        const month = entry.date.slice(0, 7);
+        const fx = await this.rateFor(entry.amount, entry.currency, entry.date, splitWith.length ? splitWith : [userId]);
+        if (!fx) return false;
+        try {
+            if (splitWith.length) {
+                const n = splitWith.length;
+                await this.plugin.dataService.appendSplit(month, { ...entry, amount: entry.amount / n, baseAmount: fx.baseAmount / n, rate: fx.rate }, splitWith);
+            } else await this.plugin.dataService.appendBatchToMonthlyReport(month, [{ ...entry, ...fx }], userId);
+            return true;
+        } catch (error) {
+            new Notice((error as Error).message, 7000);
+            return false;
+        }
     }
 
     /** Amount in the report currency and the rate used, or null when no rate was fetched or entered. */
@@ -1780,6 +1769,7 @@ export class DashboardView extends ItemView {
                 setIcon(saveBtn, 'plus-circle');
 
                 const handleAdd = async () => {
+                    if (saveBtn.disabled) return;
                     const amount = readAmountInput(amountInput.value);
                     if (!amount || amount <= 0) {
                         new Notice(amount === null && amountInput.value.trim() ? amountHint() : tr('Enter a valid amount.', '请输入有效金额'));
@@ -1792,21 +1782,10 @@ export class DashboardView extends ItemView {
                     // The row has no currency field: the amount is in the currency the page shows, as in 0.10.1.
                     const currency = this.displayCurrency;
 
-                    const fx = await this.rateFor(amount, currency, date, [this.entryUserId()]);
-                    if (!fx) return;
-                    const { baseAmount, rate } = fx;
-                    const yearMonth = date.slice(0, 7);
-
-                    await this.plugin.dataService.appendBatchToMonthlyReport(yearMonth, [{
-                        date,
-                        description: desc,
-                        category,
-                        amount,
-                        currency,
-                        baseAmount,
-                        rate,
-                        paymentMethod: payment
-                    }], this.selectedUserId !== 'all' ? this.selectedUserId : this.plugin.settings.currentUser);
+                    saveBtn.disabled = true;
+                    const entered = await this.enter({ date, description: desc, category, amount, currency, paymentMethod: payment });
+                    saveBtn.disabled = false;
+                    if (!entered) return;
 
                     new Notice(tr('Entry added.', '账目已添加'));
                     await this.refresh();
