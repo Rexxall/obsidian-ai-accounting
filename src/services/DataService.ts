@@ -11,6 +11,8 @@ export interface TransactionRecord {
     id?: string;
     sourceRow?: string;
     sourceLine?: number;
+    /** How many lines of the file were exactly this row when it was read; tells rows without an ID apart from a deleted twin. */
+    sourceCopies?: number;
     sourcePath?: string;
     date: string;
     description: string;
@@ -212,6 +214,9 @@ export class DataService {
         const rows = content.split('\n');
         const tableRows = rows.filter(row => row.trim().startsWith('|') && !row.includes('--|--') && !row.includes('| 日期 | 描述'));
 
+        const copies = new Map<string, number>();
+        for (const row of rows) copies.set(row, (copies.get(row) ?? 0) + 1);
+
         for (const [sourceLine, row] of rows.entries()) {
             if (!tableRows.includes(row)) continue;
             const cols = tableCells(row);
@@ -220,6 +225,7 @@ export class DataService {
                     id: recordId(row),
                     sourceRow: row,
                     sourceLine,
+                    sourceCopies: copies.get(row),
                     sourcePath: file.path,
                     date: cols[0] || '',
                     description: cols[1] || '',

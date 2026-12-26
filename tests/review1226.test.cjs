@@ -1,0 +1,58 @@
+// 2026-12-26 review: entries that could be deleted, repeated, misfiled or written to the wrong note.
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {load}=require('./load.cjs');
+class TFile{constructor(path){this.path=path;this.name=path.split('/').pop();this.basename=this.name.replace(/\.md$/,'');this.extension='md';this.stat={mtime:1};}}
+class TFolder{constructor(path,children){this.path=path;this.children=children;}}
+const notices=[];
+const Notice=class{constructor(message){notices.push(message);this.messageEl={};}setMessage(){}hide(){}};
+const L=load('src/services/ledger.ts');
+const {DataService}=load('src/services/DataService.ts',{TFile,TFolder,Notice});
+const stub=class{};
+const views={Plugin:stub,ItemView:stub,PluginSettingTab:stub,SettingPage:stub,Modal:stub,BasesView:stub,Component:stub,TFile,TFolder,Notice,normalizePath:p=>p,getLinkpath:link=>link.split('#')[0]};
+const {DashboardView}=load('src/DashboardView.ts',views,{TextDecoder});
+const Plugin=load('src/main.ts',views,{TextDecoder}).default;
+const plain=v=>JSON.parse(JSON.stringify(v));
+const tx={date:'2026-09-19',description:'Coffee',category:'Food',amount:500,currency:'JPY',rate:1,baseAmount:500,paymentMethod:'Cash'};
+const legacy='| 2026-09-19 | Coffee | Food | 500.00 | JPY | 1 | 500.00 | Cash |';
+
+function vault(notes={},settings={}){
+ const files=new Map(),contents=new Map();
+ for(const [path,text] of Object.entries(notes)){files.set(path,new TFile(path));contents.set(path,text);}
+ const app={vault:{
+  getAbstractFileByPath:p=>files.get(p)??([...files.keys()].some(f=>f.startsWith(p+'/'))?new TFolder(p,[...files.values()].filter(f=>f.path.slice(0,f.path.lastIndexOf('/'))===p)):undefined),
+  getMarkdownFiles:()=>[...files.values()],
+  read:async f=>contents.get(f.path),createFolder:async()=>{},
+  create:async(p,s)=>{const f=new TFile(p);files.set(p,f);contents.set(p,s);return f;},
+  process:async(f,fn)=>{contents.set(f.path,fn(contents.get(f.path)));f.stat.mtime++;}
+ },fileManager:{processFrontMatter:async(f,fn)=>{fn({});}}};
+ app.vault.getFolderByPath=p=>{const found=app.vault.getAbstractFileByPath(p);return found instanceof TFolder?found:null;};
+ const all={financeFolderPath:'Finance',baseCurrency:'JPY',users:[{id:'default',name:'Me',folder:'Finance'}],ledgerNames:{ledger:'Ledger ',archive:'Ledger sources '},...settings};
+ return {app,files,contents,settings:all,service:new DataService(app,all)};
+}
+
+test('two panes deleting the same one of two identical old rows remove one row, not both',async()=>{
+ const {files,contents,service,app,settings}=vault({'Finance/2026-09.md':`${legacy}\n${legacy}\n`});
+ const file=files.get('Finance/2026-09.md');
+ const paneA=(await service.parseMonthlyFile(file)).transactions[0];
+ const paneB=(await new DataService(app,settings).parseMonthlyFile(file)).transactions[0];
+ service.updateMonthlyFileVisuals=async()=>{};
+ await service.deleteTransaction(paneA);
+ await assert.rejects(service.deleteTransaction(paneB));
+ assert.equal(contents.get(file.path).split('\n').filter(line=>line===legacy).length,1);
+});
+test('splitting several identical old rows at once splits each of them',()=>{
+ const rows=[1,2,3].map(sourceLine=>({...tx,sourceRow:legacy,sourceLine,sourcePath:'a',sourceCopies:3}));
+ L.rowChanged(rows,rows[0]);
+ assert.deepEqual(rows.map(row=>row.sourceCopies),[3,2,2]);
+ assert.equal(L.locateTransaction(['x','changed',legacy,legacy],rows[1]),2);
+});
+
+const monthly='---\ntags: [monthly]\n---\n# 2026-09\n\nA good month.\n';
+
+const three=[{id:'a',name:'A',folder:'A'},{id:'b',name:'B',folder:'B'},{id:'c',name:'C',folder:'C'}];
+
+const view=(extra={})=>Object.assign(Object.create(DashboardView.prototype),{chartScope:'month',currentDate:new Date(2026,9,1),selectedUserId:'all'},extra);
+
+const {migrateSettings,moveKeys}=load('src/services/migrate.ts');
+const store=init=>{const m={...init};return {m,getSecret:n=>m[n]??null,setSecret:(n,v)=>{m[n]=v;}};};
+const keyFor=(svc,keys)=>keys.getSecret(svc.ai.secretName||'custom-ai-api-key');

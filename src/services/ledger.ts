@@ -38,7 +38,11 @@ export function renderTransaction(tx: { id?: string; date: string; description: 
     return `| ${[tx.date, tx.description, tx.category, tx.amount.toFixed(2), tx.currency,
         tx.rate.toFixed(6), tx.baseAmount.toFixed(2), tx.paymentMethod || '未分类'].map(encodeCell).join(' | ')} | <!-- aa:${id} -->`;
 }
-export function locateTransaction(lines: string[], tx: {id?: string; sourceRow?: string; sourceLine?: number}): number {
+/** After one of several identical rows without an ID was rewritten, the other records read with it stand for one row fewer. */
+export function rowChanged(rows: {sourcePath?: string; sourceRow?: string; sourceCopies?: number}[], changed: {sourcePath?: string; sourceRow?: string}): void {
+    for (const row of rows) if (row !== changed && row.sourceCopies !== undefined && row.sourcePath === changed.sourcePath && row.sourceRow === changed.sourceRow) row.sourceCopies--;
+}
+export function locateTransaction(lines: string[], tx: {id?: string; sourceRow?: string; sourceLine?: number; sourceCopies?: number}): number {
     if (tx.id) {
         const matches = lines.map((line, i) => recordId(line) === tx.id ? i : -1).filter(i => i >= 0);
         if (matches.length !== 1) throw new Error(tr('The transaction is missing or its ID repeats. Refresh the ledger.', '交易不存在或标识重复，请刷新账本。'));
@@ -46,9 +50,11 @@ export function locateTransaction(lines: string[], tx: {id?: string; sourceRow?:
         if (tx.sourceRow && lines[index] !== tx.sourceRow) throw new Error(tr('This transaction changed in the meantime. Refresh and try again.', '这笔交易已被修改，请刷新后重试。'));
         return index;
     }
-    if (tx.sourceLine !== undefined && lines[tx.sourceLine] === tx.sourceRow) return tx.sourceLine;
     const matches = lines.map((line, i) => line === tx.sourceRow ? i : -1).filter(i => i >= 0);
-    if (matches.length !== 1) throw new Error(tr('The old row moved and cannot be found for sure. Refresh and try again.', '旧交易的位置已变化，无法唯一确认，请刷新后重试。'));
+    // One of several identical rows is gone: the row now at this line may be another entry.
+    const sameCopies = tx.sourceCopies === undefined || tx.sourceCopies === matches.length;
+    if (sameCopies && tx.sourceLine !== undefined && lines[tx.sourceLine] === tx.sourceRow) return tx.sourceLine;
+    if (!sameCopies || matches.length !== 1) throw new Error(tr('The old row moved and cannot be found for sure. Refresh and try again.', '旧交易的位置已变化，无法唯一确认，请刷新后重试。'));
     return matches[0]!;
 }
 

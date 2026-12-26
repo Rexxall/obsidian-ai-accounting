@@ -9,7 +9,7 @@ import { RenameCategoryModal } from './modals/RenameCategoryModal';
 import { EditTransactionModal } from './modals/EditTransactionModal';
 import { budgetUsage, parseBudgets } from './services/planning';
 import { openDatePicker, openPopover } from './popover';
-import { spent, earned, entryKind, incomeCategory, incomeCategories, isSplitEntry, splitDescription } from './services/ledger';
+import { spent, earned, entryKind, incomeCategory, incomeCategories, isSplitEntry, splitDescription, rowChanged } from './services/ledger';
 
 /** Expenses and refunds; income and transfers are listed but not spending. */
 const isSpending = (tx: TransactionRecord) => { const kind = entryKind(tx); return kind === 'expense' || kind === 'refund'; };
@@ -1418,8 +1418,8 @@ export class DashboardView extends ItemView {
 
                         new Notice(tr(`Splitting ${selectedSet.size} rows…`, `开始批量处理 ${selectedSet.size} 笔交易...`));
 
-                        for (const tx of filteredTransactions) {
-                            if (!selectedSet.has(JSON.stringify(tx))) continue;
+                        const chosen = filteredTransactions.filter(tx => selectedSet.has(JSON.stringify(tx)));
+                        for (const tx of chosen) {
                             if (isSplitEntry(tx.description)) continue;
 
                             const splitAmount = tx.amount / participants.length;
@@ -1433,7 +1433,14 @@ export class DashboardView extends ItemView {
                             });
 
                             if (othersArray.length > 0) {
-                                await this.plugin.dataService.splitTransaction(tx, othersArray);
+                                try {
+                                    await this.plugin.dataService.splitTransaction(tx, othersArray);
+                                } catch (error) {
+                                    new Notice((error as Error).message, 7000);
+                                    await this.refresh();
+                                    return;
+                                }
+                                rowChanged(chosen, tx);
                             }
                         }
 
