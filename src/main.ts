@@ -738,10 +738,10 @@ export default class AccountingPlugin extends Plugin {
 	 * the ledger and follows it. A bare `[[2026-01]]` is left alone while another file of that name remains, such as a
 	 * monthly note: that is the file it should have meant all along.
 	 */
-	linkRewritesFor(plan: { file: TFile; to: string }[]): { rewrites: Map<TFile, Map<string, string>>; kept: number } {
+	linkRewritesFor(plan: { file: TFile; to: string }[]): { rewrites: Map<TFile, Map<string, { to: string; file: TFile }>>; kept: number } {
 		const moving = new Map(plan.map(item => [item.file, item.to.slice(item.to.lastIndexOf('/') + 1, -3)]));
 		const staying = (basename: string) => this.app.vault.getMarkdownFiles().some(f => f.basename === basename && !moving.has(f));
-		const rewrites = new Map<TFile, Map<string, string>>();
+		const rewrites = new Map<TFile, Map<string, { to: string; file: TFile }>>();
 		let kept = 0;
 		for (const source of this.app.vault.getMarkdownFiles()) {
 			const cache = this.app.metadataCache.getFileCache(source);
@@ -755,12 +755,17 @@ export default class AccountingPlugin extends Plugin {
 					kept++;
 					continue;
 				}
-				const map = rewrites.get(source) ?? new Map<string, string>();
-				map.set(linkpath, `${linkpath.slice(0, slash + 1)}${newBase}`);
+				const map = rewrites.get(source) ?? new Map<string, { to: string; file: TFile }>();
+				map.set(linkpath, { to: `${linkpath.slice(0, slash + 1)}${newBase}`, file: dest });
 				rewrites.set(source, map);
 			}
 		}
 		return { rewrites, kept };
+	}
+
+	/** The rewrites of one note that lead to a file that really was renamed. */
+	linksOf(rewrites: Map<string, { to: string; file: TFile }>, renamed: Set<TFile>): Map<string, string> {
+		return new Map([...rewrites].flatMap(([link, { to, file }]): [string, string][] => renamed.has(file) ? [[link, to]] : []));
 	}
 
 	/** Renames old "YYYY-MM" ledgers after a confirmation and points the links that meant them at the new names. */
@@ -789,18 +794,21 @@ export default class AccountingPlugin extends Plugin {
 			modal.open();
 		});
 		if (!confirmed) return;
-		let renamed = 0;
+		const renamed = new Set<TFile>();
 		for (const { file, to } of plan) {
 			try {
 				// vault.rename leaves links alone; the ones that meant the ledger are rewritten below.
 				await this.app.vault.rename(file, to);
-				renamed++;
+				renamed.add(file);
 			} catch (error) {
 				console.error(`AI Accounting: could not rename ${file.path}.`, error);
 			}
 		}
-		for (const [source, map] of rewrites) await this.app.vault.process(source, text => rewriteLinkTargets(text, map));
-		new Notice(renamed === plan.length ? tr(`Renamed ${renamed} files.`, `已改名 ${renamed} 个文件。`) : tr(`Renamed ${renamed} of ${plan.length} files; see the console for the rest.`, `改名了 ${renamed}／${plan.length} 个文件，其余见控制台。`), 7000);
+		for (const [source, map] of rewrites) {
+			const links = this.linksOf(map, renamed);
+			if (links.size) await this.app.vault.process(source, text => rewriteLinkTargets(text, links));
+		}
+		new Notice(renamed.size === plan.length ? tr(`Renamed ${renamed.size} files.`, `已改名 ${renamed.size} 个文件。`) : tr(`Renamed ${renamed.size} of ${plan.length} files; see the console for the rest.`, `改名了 ${renamed.size}／${plan.length} 个文件，其余见控制台。`), 7000);
 		this.refreshDashboards();
 	}
 

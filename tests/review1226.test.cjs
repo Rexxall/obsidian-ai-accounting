@@ -74,6 +74,14 @@ test('renaming ledgers leaves ordinary monthly notes out',async()=>{
  const plugin=new Plugin();Object.assign(plugin,{app,settings,dataService:service});
  assert.deepEqual(plain((await plugin.bareLedgerRenames()).map(item=>item.to)),['Finance/Ledger 2026-08.md']);
 });
+test('links follow only the ledgers that were renamed',()=>{
+ const {app,files,settings}=vault({'Finance/2026-08.md':legacy,'Finance/2026-09.md':legacy,'Note.md':''});
+ const plugin=new Plugin();Object.assign(plugin,{app,settings});
+ app.metadataCache={getFileCache:f=>f.path==='Note.md'?{links:[{link:'Finance/2026-08'},{link:'Finance/2026-09'}]}:null,getFirstLinkpathDest:p=>files.get(p+'.md')};
+ const plan=['08','09'].map(m=>({file:files.get(`Finance/2026-${m}.md`),to:`Finance/Ledger 2026-${m}.md`}));
+ const all=plugin.linkRewritesFor(plan).rewrites.get(files.get('Note.md'));
+ assert.deepEqual([...plugin.linksOf(all,new Set([plan[0].file]))],[['Finance/2026-08','Finance/Ledger 2026-08']]);
+});
 
 const three=[{id:'a',name:'A',folder:'A'},{id:'b',name:'B',folder:'B'},{id:'c',name:'C',folder:'C'}];
 
