@@ -679,7 +679,7 @@ export class DataService {
         }
 
         // 5. Trigger update for original file to fix charts/stats
-        await this.updateMonthlyFileVisuals(file);
+        await this.refreshReport(file);
     }
 
     /** Removes the shares a split that failed had already written, and says so when one could not be removed. */
