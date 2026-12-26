@@ -17,6 +17,20 @@ export function tableCells(row: string): string[] {
     if (!plain.startsWith('|') || !plain.endsWith('|')) return [];
     return plain.slice(1, -1).split(/(?<!\\)\|/).map(c => decodeCell(c.trim().replace(/\\\|/g, '|')));
 }
+/**
+ * Whether a note is a ledger this plugin keeps: its properties, its report, its table header or one of its rows.
+ * An empty note counts, since nothing in it can be harmed. Tells an old ledger "2026-01" from a monthly note of that name.
+ */
+export function looksLikeLedger(content: string): boolean {
+    if (!content.trim()) return true;
+    const properties = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1] ?? '';
+    if (/^(?:base_currency|total_expense|transaction_count):/m.test(properties)) return true;
+    if (content.includes('%% BEGIN_AI_ANALYSIS %%') || content.includes('| 日期 | 描述 | 分类 |')) return true;
+    return content.split('\n').some(line => {
+        const cells = tableCells(line);
+        return cells.length >= 7 && validDate(cells[0] ?? '') && Number.isFinite(parseFloat(cells[3] ?? '')) && /^[A-Z]{3}$/.test(cells[4] ?? '');
+    });
+}
 export function newRecordId(): string { return crypto.randomUUID(); }
 export function validDate(date: string): boolean {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;

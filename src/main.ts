@@ -116,7 +116,8 @@ export default class AccountingPlugin extends Plugin {
 					return;
 				}
 
-				const files = folder.children.filter((f): f is TFile => f instanceof TFile && f.extension === 'md' && this.dataService.ledgerMonth(f) !== null);
+				const files: TFile[] = [];
+				for (const f of folder.children) if (f instanceof TFile && this.dataService.ledgerMonth(f) !== null && await this.dataService.isLedger(f)) files.push(f);
 
 				new Notice(tr(`Updating charts in ${files.length} monthly reports…`, `正在更新 ${files.length} 份月报的图表…`));
 
@@ -713,8 +714,8 @@ export default class AccountingPlugin extends Plugin {
 		return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 	}
 
-	/** Ledgers and source archives still named "YYYY-MM", with the name each would get; ones whose new name is taken are left out. */
-	bareLedgerRenames(): { file: TFile; to: string }[] {
+	/** Ledgers and source archives still named "YYYY-MM", with the name each would get; ones whose new name is taken and ordinary monthly notes are left out. */
+	async bareLedgerRenames(): Promise<{ file: TFile; to: string }[]> {
 		const names = this.settings.ledgerNames ?? defaultLedgerNames(isZh());
 		const folders = new Map<string, string>();
 		for (const folder of [this.settings.financeFolderPath, ...this.settings.users.map(user => user.folder)]) if (folder) folders.set(folder, names.ledger);
@@ -725,6 +726,7 @@ export default class AccountingPlugin extends Plugin {
 			for (const child of folder?.children ?? []) {
 				if (!(child instanceof TFile) || child.extension !== 'md' || monthOf(child.basename, '') === null) continue;
 				const to = `${path}/${prefix}${child.basename}.md`;
+				if (path !== this.settings.archiveFolderPath && !(await this.dataService.isLedger(child))) continue;
 				if (!this.app.vault.getAbstractFileByPath(to)) plan.push({ file: child, to });
 			}
 		}
@@ -763,7 +765,7 @@ export default class AccountingPlugin extends Plugin {
 
 	/** Renames old "YYYY-MM" ledgers after a confirmation and points the links that meant them at the new names. */
 	async renameBareLedgers() {
-		const plan = this.bareLedgerRenames();
+		const plan = await this.bareLedgerRenames();
 		if (plan.length === 0) {
 			new Notice(tr('Every monthly ledger already has its new name.', '月账本都已经是新文件名。'));
 			return;

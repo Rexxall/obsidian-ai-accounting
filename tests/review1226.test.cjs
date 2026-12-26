@@ -56,6 +56,24 @@ test('a refund is matched to the purchase on its own card, whichever card comes 
 });
 
 const monthly='---\ntags: [monthly]\n---\n# 2026-09\n\nA good month.\n';
+test('an ordinary monthly note in the ledger folder is left alone; the entry gets a ledger of its own',async()=>{
+ const {contents,service}=vault({'Finance/2026-09.md':monthly});
+ await service.appendBatchToMonthlyReport('2026-09',[tx],'default');
+ assert.equal(contents.get('Finance/2026-09.md'),monthly);
+ assert.match(contents.get('Finance/Ledger 2026-09.md'),/Coffee/);
+});
+test('an old ledger without the prefix is still written to',async()=>{
+ for(const text of [legacy+'\n','---\ntotal_expense: 0\n---\n\n# x\n','| 日期 | 描述 | 分类 |\n','']){
+  const {files,contents,service}=vault({'Finance/2026-09.md':text});
+  await service.appendBatchToMonthlyReport('2026-09',[{...tx,description:'New'}],'default');
+  assert.match(contents.get('Finance/2026-09.md'),/New/);assert.equal(files.size,1);
+ }
+});
+test('renaming ledgers leaves ordinary monthly notes out',async()=>{
+ const {app,settings,service}=vault({'Finance/2026-08.md':legacy,'Finance/2026-09.md':monthly});
+ const plugin=new Plugin();Object.assign(plugin,{app,settings,dataService:service});
+ assert.deepEqual(plain((await plugin.bareLedgerRenames()).map(item=>item.to)),['Finance/Ledger 2026-08.md']);
+});
 
 const three=[{id:'a',name:'A',folder:'A'},{id:'b',name:'B',folder:'B'},{id:'c',name:'C',folder:'C'}];
 

@@ -1,4 +1,4 @@
-import { tableCells, recordId, renderTransaction, locateTransaction, validateTransaction, newRecordId, encodeCell, spent, earned, entryKind, splitDescription, renamedCategory } from "./ledger";
+import { tableCells, recordId, renderTransaction, locateTransaction, validateTransaction, newRecordId, encodeCell, spent, earned, entryKind, splitDescription, renamedCategory, looksLikeLedger } from "./ledger";
 import { App, TFile, TFolder, Notice } from 'obsidian';
 import { tr } from '../i18n';
 import { AccountingSettings } from '../settings';
@@ -49,7 +49,7 @@ export class DataService {
     /** The currency the ledger of a member's month is kept in: the report currency for a month not started yet. */
     async currencyOfMonth(yearMonth: string, userId?: string): Promise<string> {
         const folder = this.settings.users.find(u => u.id === userId)?.folder ?? this.settings.financeFolderPath;
-        const file = this.app.vault.getAbstractFileByPath(this.ledgerPath(folder, yearMonth));
+        const file = this.app.vault.getAbstractFileByPath(await this.ledgerPathToWrite(folder, yearMonth));
         return file instanceof TFile ? ledgerCurrency(await this.app.vault.read(file), this.settings.baseCurrency) : this.settings.baseCurrency;
     }
 
@@ -104,6 +104,18 @@ export class DataService {
     /** The ledger of a month in a folder: the existing file (new or old name) or the path to create. */
     ledgerPath(folderPath: string, yearMonth: string): string {
         return monthPath(folderPath, yearMonth, this.ledgerPrefix, path => this.app.vault.getAbstractFileByPath(path) instanceof TFile);
+    }
+
+    /** False for an ordinary monthly note that has the bare "2026-01" name of an old ledger. */
+    async isLedger(file: TFile): Promise<boolean> {
+        return monthOf(file.basename, '') === null || looksLikeLedger(await this.app.vault.read(file));
+    }
+
+    /** {@link ledgerPath}, but a new ledger beside an ordinary monthly note instead of that note. */
+    private async ledgerPathToWrite(folderPath: string, yearMonth: string): Promise<string> {
+        const path = this.ledgerPath(folderPath, yearMonth);
+        const file = this.app.vault.getAbstractFileByPath(path);
+        return file instanceof TFile && !(await this.isLedger(file)) ? `${folderPath}/${this.ledgerPrefix}${yearMonth}.md` : path;
     }
 
     async getAllData(): Promise<MonthlyStats[]> {
@@ -421,7 +433,7 @@ export class DataService {
             // For now, if undefined, use default path (legacy/global)
         }
 
-        const filePath = this.ledgerPath(folderPath, yearMonth);
+        const filePath = await this.ledgerPathToWrite(folderPath, yearMonth);
 
         let file = this.app.vault.getAbstractFileByPath(filePath);
         if (!(file instanceof TFile)) {
