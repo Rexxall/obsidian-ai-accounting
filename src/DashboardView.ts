@@ -1698,7 +1698,12 @@ export class DashboardView extends ItemView {
                                 return;
                             }
 
-                            await this.plugin.dataService.splitTransaction(tx, othersArray);
+                            try {
+                                await this.plugin.dataService.splitTransaction(tx, othersArray);
+                            } catch (error) {
+                                new Notice((error as Error).message, 7000);
+                                return;
+                            }
                             new Notice(tr('Split saved.', '分账成功'));
                             panel.remove();
                             await this.refresh();

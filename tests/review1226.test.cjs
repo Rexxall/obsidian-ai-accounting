@@ -102,6 +102,13 @@ test('an entry that was saved is not reported as failed when only its report cou
  assert.match(contents.get('Finance/Ledger 2026-09.md'),/Coffee/);
  assert.equal(notices.length,1);
 });
+test('a split looks in the file the entry came from, also after the first member moved to another folder',async()=>{
+ const {files,contents,service}=vault({'Finance/Ledger 2026-09.md':legacy+'\n','Mine/Ledger 2026-09.md':legacy+'\n'},{users:[{id:'default',name:'Me',folder:'Mine'},{id:'b',name:'B',folder:'B'}]});
+ const row=(await service.parseMonthlyFile(files.get('Mine/Ledger 2026-09.md'))).transactions[0];
+ await service.splitTransaction(row,[{userId:'b',amount:250}]);
+ assert.equal(contents.get('Finance/Ledger 2026-09.md'),legacy+'\n');
+ assert.match(contents.get('Mine/Ledger 2026-09.md'),/250\.00/);
+});
 
 const view=(extra={})=>Object.assign(Object.create(DashboardView.prototype),{chartScope:'month',currentDate:new Date(2026,9,1),selectedUserId:'all'},extra);
 test('an entry goes to the member shown when it was entered, not the one shown when the rate arrives',async()=>{

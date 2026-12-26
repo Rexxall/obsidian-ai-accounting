@@ -611,28 +611,10 @@ export class DataService {
     }
 
     public async splitTransaction(originalTx: TransactionRecord, newTransactions: { userId: string, amount: number }[]) {
-        // 1. Locate original file
-        // We need to find which file contains this transaction.
-        // Since we don't store file path in TransactionRecord store it? Or search.
-        // Better: Dashboard passes the file path (via stats?) or we search.
-        // Current architecture: record has date. We can deduce YYYY-MM. folder? 
-        // If multiple users, we need to know WHOSE transaction it is.
-        // DashbaordView knows the 'userId' of the transaction (it's in the record).
-
-        let folderPath = this.settings.financeFolderPath;
-        if (originalTx.userId && originalTx.userId !== 'default') {
-            const user = this.settings.users.find(u => u.id === originalTx.userId);
-            if (user) folderPath = user.folder;
-        }
-
+        // 1. The file the entry was read from
         const yearMonth = originalTx.date.slice(0, 7); // YYYY-MM
-        const filePath = this.ledgerPath(folderPath, yearMonth);
-        const file = this.app.vault.getAbstractFileByPath(filePath);
-
-        if (!(file instanceof TFile)) {
-            console.error('Original file not found for split:', filePath);
-            return;
-        }
+        const file = this.getLocationFile(originalTx);
+        if (!file) throw new Error(tr('Ledger file not found.', '未找到原账本。'));
 
         if (originalTx.noRate) throw new Error(tr('Enter the exchange rate of this entry before splitting it.', '这笔还没有汇率，请先填汇率再分账。'));
         let expected = await this.app.vault.read(file);
