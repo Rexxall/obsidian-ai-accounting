@@ -218,12 +218,19 @@ export function flippedTwin(row: Row & { category?: string }, tx: Row & { catego
  */
 export function matchTwins<T extends Row & { category?: string }>(rows: Row[], ledger: T[]): Map<number, T> {
     const same = (row: Row, tx: Row) => tx.date === row.date && (tx.description ?? '') === (row.description ?? '') && tx.currency === row.currency
-        && Math.abs(Number(tx.amount) - Number(row.amount)) < 0.005;
+        && Math.abs(Number(tx.amount) - Number(row.amount)) < 0.005
+        && (accountOf(tx) === accountOf(row) || !accountOf(tx) || !accountOf(row));
     const taken = new Set<T>();
-    rows.forEach(row => {
+    // An entry on the row's own card first; one that names no card only for a row left without.
+    const unmatched = rows.filter(row => {
+        const tx = ledger.find(t => !taken.has(t) && same(row, t) && accountOf(t) === accountOf(row));
+        if (tx) taken.add(tx);
+        return !tx;
+    });
+    for (const row of unmatched) {
         const tx = ledger.find(t => !taken.has(t) && same(row, t));
         if (tx) taken.add(tx);
-    });
+    }
     // A refund already in the ledger the right way leaves nothing to correct.
     const twins = new Map<number, T>();
     rows.forEach((row, i) => {

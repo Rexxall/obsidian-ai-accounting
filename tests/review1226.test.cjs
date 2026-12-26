@@ -47,6 +47,14 @@ test('splitting several identical old rows at once splits each of them',()=>{
  assert.equal(L.locateTransaction(['x','changed',legacy,legacy],rows[1]),2);
 });
 
+test('a refund is matched to the purchase on its own card, whichever card comes first in the ledger',()=>{
+ const buy=(id,paymentMethod)=>({id,date:'2026-12-01',description:'UNIQLO',amount:5000,currency:'JPY',category:'购物消费',paymentMethod});
+ const rows=[{...buy('','B'),id:undefined},{...buy('','B'),id:undefined,amount:-5000}];
+ assert.equal(L.matchTwins(rows,[buy('csv-a','A'),buy('csv-b','B')]).size,0,'the purchase on B is already entered and stays a purchase');
+ const refund=[{...buy('','A'),id:undefined},{...buy('','B'),id:undefined,amount:-5000}];
+ assert.equal(L.matchTwins(refund,[buy('csv-b','B')]).get(1)?.id,'csv-b','a purchase on A does not stand in the way of correcting B');
+});
+
 const monthly='---\ntags: [monthly]\n---\n# 2026-09\n\nA good month.\n';
 
 const three=[{id:'a',name:'A',folder:'A'},{id:'b',name:'B',folder:'B'},{id:'c',name:'C',folder:'C'}];
