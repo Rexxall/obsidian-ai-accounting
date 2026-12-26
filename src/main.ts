@@ -953,12 +953,18 @@ export default class AccountingPlugin extends Plugin {
 	async loadSettings() {
 		let data = await this.loadData() as Partial<AccountingSettings> | null;
 		const imported = !data ? await this.importFromOldId() : null;
-		if (imported) data = imported;
+		const importFailed = imported === 'failed';
+		if (imported && !importFailed) data = imported;
 		const legacyShape = !!data && ('aiProvider' in data || 'apiEndpoints' in data);
 		this.settings = migrateSettings(data, DEFAULT_SETTINGS);
 		const movedKeys = this.moveKeysToSecretStorage();
 		const namedLedgers = !this.settings.ledgerNames;
 		this.settings.ledgerNames ??= defaultLedgerNames(isZh());
+		if (importFailed) {
+			// Saving now would make the defaults this plugin's settings, and the old ones would never be asked for again.
+			this.app.workspace.onLayoutReady(() => new Notice(tr('AI Accounting: the settings of the old plugin could not be read. Restart Obsidian to try again before you change any setting or enter anything.', '记账：旧版插件的设置没读出来。请先重启 Obsidian 再试一次，在那之前先别改设置或记账。'), 0));
+			return;
+		}
 		if (imported || movedKeys || legacyShape || namedLedgers) await this.saveData(this.settings);
 		if (imported) {
 			this.app.workspace.onLayoutReady(() => new Notice(tr('AI Accounting: settings were imported from the old plugin. Once they look right, turn off and remove the old one under Community plugins.', '记账：已导入旧版插件的设置。确认无误后，可以在第三方插件里停用并删除旧版。'), 0));
@@ -967,9 +973,9 @@ export default class AccountingPlugin extends Plugin {
 
 	/**
 	 * Until 0.4.0 the plugin id was "ai-accounting-plugin", so its settings live in
-	 * that folder. Read them once when this id has no settings yet.
+	 * that folder. Read them once when this id has no settings yet; 'failed' when they are there but cannot be read.
 	 */
-	private async importFromOldId(): Promise<Partial<AccountingSettings> | null> {
+	private async importFromOldId(): Promise<Partial<AccountingSettings> | 'failed' | null> {
 		if (this.manifest.id === OLD_PLUGIN_ID) return null;
 		const path = normalizePath(`${this.app.vault.configDir}/plugins/${OLD_PLUGIN_ID}/data.json`);
 		try {
@@ -978,7 +984,7 @@ export default class AccountingPlugin extends Plugin {
 			return parsed && typeof parsed === 'object' ? parsed : null;
 		} catch (error) {
 			console.error('AI Accounting: could not read settings of the old plugin id.', error);
-			return null;
+			return 'failed';
 		}
 	}
 

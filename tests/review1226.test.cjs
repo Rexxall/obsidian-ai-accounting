@@ -147,6 +147,23 @@ test('a past entry without a rate is not copied to the daily note as 0',async()=
  assert.match(contents.get('Daily/2026-09-19.md'),/75000\.00/);
 });
 
+test('settings of the old plugin that could not be read are asked for again next time',async()=>{
+ const start=async read=>{
+  const plugin=new Plugin(),saved=[];
+  Object.assign(plugin,{manifest:{id:'ai-accounting',dir:'x'},loadData:async()=>null,saveData:async data=>saved.push(data)});
+  plugin.app={secretStorage:{getSecret:()=>null,setSecret(){}},workspace:{onLayoutReady:fn=>fn()},vault:{configDir:'.obsidian',adapter:{exists:async()=>true,read}}};
+  await plugin.loadSettings();
+  return {plugin,saved};
+ };
+ notices.length=0;
+ const failed=await start(async()=>{throw Error('not downloaded yet');});
+ assert.equal(failed.saved.length,0,'nothing is saved over the chance to import');
+ assert.equal(notices.length,1);
+ const next=await start(async()=>JSON.stringify({financeFolderPath:'Old/Finances'}));
+ assert.equal(next.plugin.settings.financeFolderPath,'Old/Finances');
+ assert.equal(next.saved.length,1);
+});
+
 const {migrateSettings,moveKeys}=load('src/services/migrate.ts');
 const store=init=>{const m={...init};return {m,getSecret:n=>m[n]??null,setSecret:(n,v)=>{m[n]=v;}};};
 const keyFor=(svc,keys)=>keys.getSecret(svc.ai.secretName||'custom-ai-api-key');
