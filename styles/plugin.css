@@ -495,3 +495,34 @@
 	outline: 2px solid var(--background-modifier-border-focus);
 	outline-offset: 2px;
 }
+
+/* ---------- Obsidian's own toggle, in the kit's look ----------
+   Toggles appear only in this plugin's settings. The knob's place is set here in full: Obsidian has moved
+   it with transform, then with translate, and other plugins that share the .ap class add offsets of their
+   own, which push the knob off the track. */
+.aa-settings .checkbox-container { --aa-knob-width: 20px; --aa-knob-left: 0px; --aa-knob-x: 2px; }
+.aa-settings .checkbox-container.is-enabled { --aa-knob-x: 18px; }
+/* Pressed: the knob stretches to a 26px capsule inside the track and keeps its 2px margin; it grows away
+   from the end it rests on. Released, it turns round first, then slides. */
+.aa-settings .checkbox-container:not(.is-disabled):active { --aa-knob-width: 26px; }
+.aa-settings .checkbox-container.is-enabled:not(.is-disabled):active { --aa-knob-left: -6px; }
+.aa-settings.ap.ap .checkbox-container.checkbox-container { width: 40px; height: 24px; border-radius: var(--ap-r-pill); background: var(--ap-fill-strong); box-shadow: none; }
+.aa-settings.ap.ap .checkbox-container.checkbox-container.is-enabled { background: var(--ap-accent); }
+/* Repeated classes outrank the list-group and pressed rules of Obsidian and of those plugins. */
+:root .aa-settings.aa-settings.ap.ap.ap .checkbox-container.checkbox-container.checkbox-container::after {
+  inset: 0 auto 0 var(--aa-knob-left);
+  width: var(--aa-knob-width);
+  height: 20px;
+  margin: auto 0;
+  border-radius: var(--ap-r-pill);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.22);
+  opacity: 1;
+  scale: none;
+  transform: none;
+  translate: var(--aa-knob-x);
+  transition: width var(--ap-press) ease-out, left var(--ap-press) ease-out, translate var(--ap-base) var(--ap-ease-spring) var(--ap-press);
+}
+@media (prefers-reduced-motion: reduce) {
+  .aa-settings .checkbox-container.checkbox-container:not(.is-disabled):active { --aa-knob-width: 20px; --aa-knob-left: 0px; }
+  :root .aa-settings.aa-settings.ap.ap.ap .checkbox-container.checkbox-container.checkbox-container::after { transition: none; }
+}
