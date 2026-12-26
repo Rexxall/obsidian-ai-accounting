@@ -139,6 +139,14 @@ test('an entry goes to the member shown when it was entered, not the one shown w
  assert.deepEqual(notices,['disk full']);
 });
 
+test('a past entry without a rate is not copied to the daily note as 0',async()=>{
+ const {files,contents,service}=vault({},{dailyJournalEnabled:true,dailyJournalFolderPath:'Daily',dailyJournalFilePattern:'YYYY-MM-DD'});
+ await service.appendToDailyNote('2026-09-19',[{...tx,id:'none',currency:'USD',noRate:'USD',baseAmount:0}]);
+ assert.equal(files.has('Daily/2026-09-19.md'),false);
+ await service.appendToDailyNote('2026-09-19',[{...tx,id:'none',currency:'USD',rate:150,baseAmount:75000}]);
+ assert.match(contents.get('Daily/2026-09-19.md'),/75000\.00/);
+});
+
 const {migrateSettings,moveKeys}=load('src/services/migrate.ts');
 const store=init=>{const m={...init};return {m,getSecret:n=>m[n]??null,setSecret:(n,v)=>{m[n]=v;}};};
 const keyFor=(svc,keys)=>keys.getSecret(svc.ai.secretName||'custom-ai-api-key');

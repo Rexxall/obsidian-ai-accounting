@@ -471,8 +471,9 @@ export class DataService {
 
     public async appendToDailyNote(date: string, transactions: TransactionRecord[], userId?: string) {
         if (!this.settings.dailyJournalEnabled) return;
-        // The daily table lists spending; income stays in the monthly ledger.
-        const spending = (transactions || []).filter(t => entryKind(t) !== 'income');
+        // The daily table lists spending; income stays in the monthly ledger. A row without a rate would be written as 0
+        // for good, so it waits until it has one.
+        const spending = (transactions || []).filter(t => entryKind(t) !== 'income' && !t.noRate);
         if (spending.length === 0) return;
         const folderPath = this.settings.dailyJournalFolderPath;
         if (!folderPath) return;

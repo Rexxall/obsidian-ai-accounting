@@ -296,8 +296,10 @@ export default class AccountingPlugin extends Plugin {
 		const stats = await this.dataService.getAllData();
 		const dailyMap: Record<string, TransactionRecord[]> = {};
 		let total = 0;
+		let noRate = 0;
 		for (const s of stats) {
 			for (const tx of s.transactions) {
+				if (tx.noRate) { noRate++; continue; }
 				const d = (tx.date || '').slice(0, 10);
 				if (!d) continue;
 				if (!dailyMap[d]) dailyMap[d] = [];
@@ -314,6 +316,7 @@ export default class AccountingPlugin extends Plugin {
 		}
 		notice.hide();
 		new Notice(tr(`Done: ${total} entries over ${dates.length} days.`, `同步完成，共处理 ${total} 条交易，涉及 ${dates.length} 天。`));
+		if (noRate) new Notice(tr(`${noRate} entries have no exchange rate yet and were not copied. Enter the rate in the dashboard, then copy again.`, `${noRate} 笔还没有汇率，没有同步。请先在账本里填汇率，再同步一次。`), 10000);
 	}
 
 	async activateView() {
