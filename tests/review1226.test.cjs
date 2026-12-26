@@ -167,3 +167,16 @@ test('settings of the old plugin that could not be read are asked for again next
 const {migrateSettings,moveKeys}=load('src/services/migrate.ts');
 const store=init=>{const m={...init};return {m,getSecret:n=>m[n]??null,setSecret:(n,v)=>{m[n]=v;}};};
 const keyFor=(svc,keys)=>keys.getSecret(svc.ai.secretName||'custom-ai-api-key');
+test('a service at an address of its own never falls back to the key of another address',()=>{
+ const services=[{id:'b',enabled:true,ai:{provider:'custom',model:'m',baseUrl:'https://b.example/v1',secretName:'ai-accounting-endpoint-b'}},
+  {id:'d',enabled:true,ai:{provider:'deepseek',model:'m',baseUrl:'https://proxy.example/v1',secretName:'ai-accounting-endpoint-d'}}];
+ const keys=store({'custom-ai-api-key':'key-of-a','deepseek-api-key':'official'});
+ moveKeys(services,keys);
+ assert.equal(keyFor(services[0],keys),null);assert.equal(services[1].ai.secretName,'ai-accounting-endpoint-d');
+});
+test('an old service without a key does not pick up the key moved for another address',()=>{
+ const s=migrateSettings({apiEndpoints:[{id:'1',name:'A',endpoint:'https://a.example/v1',apiKey:'a-test',model:'m',enabled:true},{id:'2',name:'B',endpoint:'https://b.example/v1',apiKey:'',model:'m',enabled:true}]},{users:[],aiServices:[]});
+ const keys=store({});
+ moveKeys(s.aiServices,keys);
+ assert.equal(keyFor(s.aiServices[0],keys),'a-test');assert.equal(keyFor(s.aiServices[1],keys),null);
+});

@@ -93,13 +93,20 @@ function toService(ep: LegacyEndpoint): MigratedService {
     const named = lower && lower !== provider?.name.toLowerCase() && lower !== ai.provider ? ep.name.trim() : '';
     const svc: MigratedService = { id: ep.id, name: named, enabled: ep.enabled, vision: !provider?.localAgent && (ep.vision ?? true), ai };
     if (ep.apiKey && !ep.apiKeySecret) svc.plainKey = ep.apiKey;
+    // The shared name may hold the key of another address; one without a key gets a name of its own to fill in.
+    else if (ownAddress(svc) && provider?.needsKey && !ai.secretName) ai.secretName = `ai-accounting-endpoint-${ep.id}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
     return svc;
+}
+
+/** The service is reached at an address typed in by hand, so a key kept for another address must not be sent there. */
+function ownAddress(svc: AiService): boolean {
+    return svc.ai.provider === 'custom' || !!svc.ai.baseUrl;
 }
 
 /**
  * Plain-text keys move into the Keychain under the shared name (`openai-api-key` …), or a name of the
  * plugin's own when another plugin keeps a different key there. A saved Keychain name that holds nothing,
- * while the shared name does, is dropped so the shared key is used. Returns true when anything changed.
+ * while the shared name does, is dropped so the shared key is used, except at an address of its own. Returns true when anything changed.
  */
 export function moveKeys(services: MigratedService[], store: Required<Pick<KeyStore, 'getSecret' | 'setSecret'>>): boolean {
     let changed = false;
@@ -115,7 +122,7 @@ export function moveKeys(services: MigratedService[], store: Required<Pick<KeySt
             changed = true;
         }
         const own = svc.ai.secretName;
-        if (own && shared && !read(store, own) && read(store, shared)) {
+        if (own && shared && !ownAddress(svc) && !read(store, own) && read(store, shared)) {
             delete svc.ai.secretName;
             changed = true;
         }
