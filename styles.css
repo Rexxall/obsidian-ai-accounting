@@ -512,10 +512,27 @@
 	--aa-series-6: var(--color-cyan);
 	--aa-series-7: var(--color-yellow);
 	--aa-series-8: var(--ap-label-3);
+	/* Small text on this page: 12 px, and dark enough to read (the faint step is not). */
+	--ap-label-2: color-mix(in srgb, var(--text-normal) 25%, var(--text-muted));
+	--ap-subhead: 400 12px/16px var(--ap-font);
+	--ap-caption: 500 12px/16px var(--ap-font);
+	/* An edge you can see around a field, on light and on dark. */
+	--aa-field-edge: inset 0 0 0 1px color-mix(in srgb, var(--text-normal) 64%, var(--background-primary));
 }
 
-/* Header and toolbar */
-.ai-accounting-dashboard-container .aa-head.ap-bar-glass { margin: -22px -26px 14px; padding: 18px 26px 12px; }
+/* Header: the period is the title, the actions sit across from it */
+.ai-accounting-dashboard-container .aa-head { align-items: center; margin-bottom: 14px; }
+.ai-accounting-dashboard-container .aa-head .ap-head-actions { flex-wrap: nowrap; }
+
+/* The period in figures: one large number, the rest small beside it */
+.ai-accounting-dashboard-container .aa-summary { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 40px; margin-bottom: 20px; }
+.ai-accounting-dashboard-container .aa-summary:empty { display: none; }
+.ai-accounting-dashboard-container .aa-metric { min-width: 0; }
+.ai-accounting-dashboard-container .aa-metric .ap-label { margin: 0; font: var(--ap-callout); line-height: 16px; color: var(--ap-label-2); }
+.ai-accounting-dashboard-container .aa-metric-value { display: flex; flex-wrap: wrap; align-items: baseline; height: auto; min-height: 40px; }
+.ai-accounting-dashboard-container .aa-metric .ap-stat-value { font-size: 17px; line-height: 40px; overflow-wrap: anywhere; }
+.ai-accounting-dashboard-container .aa-metric.is-main .ap-stat-value { font-size: 32px; }
+.ai-accounting-dashboard-container .aa-metric-note { font: var(--ap-callout); line-height: 16px; color: var(--ap-label-2); font-variant-numeric: tabular-nums; }
 
 .ai-accounting-dashboard-container .aa-toolbar {
 	display: flex;
@@ -525,16 +542,33 @@
 	margin-bottom: 14px;
 }
 
-/* Period: one capsule with steps on either side */
-.ai-accounting-dashboard-container .aa-period { display: inline-flex; align-items: center; gap: 0; padding: 2px; border-radius: var(--ap-r-pill); background: var(--ap-fill); }
+.ai-accounting-dashboard-container .aa-period { display: flex; align-items: center; min-width: 0; margin-left: -6px; }
 .ai-accounting-dashboard-container .aa-period .clickable-icon { padding: 4px; color: var(--ap-label-2); }
-.ai-accounting-dashboard-container .aa-period button.aa-period-pill { background: transparent; padding-inline: 8px 6px; font-weight: 600; }
-.ai-accounting-dashboard-container .aa-period button.aa-period-pill:hover { background: var(--ap-fill-strong); }
+.ai-accounting-dashboard-container .aa-period h1 { min-width: 0; }
+.ai-accounting-dashboard-container .aa-period button.aa-period-pill { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; background: none; box-shadow: none; font: var(--ap-title-2); color: var(--ap-label); white-space: nowrap; }
+.ai-accounting-dashboard-container .aa-period button.aa-period-pill:hover { background: var(--ap-fill); }
+.ai-accounting-dashboard-container .aa-period button.aa-period-pill:focus-visible { outline: 2px solid var(--ap-accent); outline-offset: 1px; }
+.ai-accounting-dashboard-container .aa-period button.aa-period-pill span { display: inline-flex; }
+.ai-accounting-dashboard-container .aa-period button.aa-period-pill svg { width: 14px; height: 14px; color: var(--ap-label-2); }
+
+/* Fields: every place to type has an edge you can see */
+.ai-accounting-dashboard-container :is(input[type="text"], input[type="date"], select):not(:focus) { box-shadow: var(--aa-field-edge); }
+.ai-accounting-dashboard-container :is(input[type="text"], input[type="date"])::placeholder { color: var(--ap-label-2); opacity: 1; }
+.ai-accounting-dashboard-container .aa-search:not(:focus-within) { box-shadow: var(--aa-field-edge); }
+.ai-accounting-dashboard-container .aa-search:focus-within { box-shadow: 0 0 0 1px var(--ap-accent), 0 0 0 4px var(--ap-accent-tint); }
+.ai-accounting-dashboard-container .aa-search { background: var(--ap-page); color: var(--ap-label-2); }
+
+/* The sample rows' way out: a line of text, not a box */
+.ai-accounting-dashboard-container .aa-demo-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 8px; font: var(--ap-callout); color: var(--ap-label-2); }
+.ai-accounting-dashboard-container .aa-demo-line button.aa-text-btn:not(.clickable-icon) { padding: 4px 2px; border: 0; background: none; box-shadow: none; font: var(--ap-callout); color: var(--ap-label-2); text-decoration: underline; text-underline-offset: 3px; }
+.ai-accounting-dashboard-container .aa-demo-line button.aa-text-btn:not(.clickable-icon):hover { color: var(--ap-label); background: none; }
+.ai-accounting-dashboard-container .aa-demo-line button.aa-text-btn:not(.clickable-icon):focus-visible { outline: 2px solid var(--ap-accent); outline-offset: 1px; }
+
 .ai-accounting-dashboard-container .aa-toolbar > .ap-grow { flex: 1 1 200px; }
 .ai-accounting-dashboard-container .aa-search { max-width: 300px; margin-left: auto; padding-block: 5px; }
 .is-phone .ai-accounting-dashboard-container .aa-search { max-width: none; }
 .ai-accounting-dashboard-container .aa-search svg { width: 14px; height: 14px; }
-.ai-accounting-dashboard-container .aa-search input[type="text"] { box-shadow: none; background: none; padding: 0; height: auto; }
+.ai-accounting-dashboard-container .aa-search input[type="text"]:is(*, :not(:focus)) { box-shadow: none; background: none; padding: 0; height: auto; }
 .ai-accounting-dashboard-container .aa-search input[type="text"]:focus { box-shadow: none; }
 
 /* Popovers: period picker and filters */
@@ -640,9 +674,22 @@
 /* Below about 900 px the table and a 270 px card column no longer both fit, so the cards go underneath. */
 @container (max-width: 900px) {
 	.ai-accounting-dashboard-container .aa-ledger-layout { grid-template-columns: minmax(0, 1fr); }
+	/* Side by side while they fit, so a category and its amount stay close together. */
+	.ai-accounting-dashboard-container .aa-ledger-aside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); align-items: start; }
 }
 /* In a narrow pane, the table keeps description and amount, as on a phone; tap a row to edit it. */
 @container (max-width: 520px) {
+	.ai-accounting-dashboard-container { padding-inline: 16px; }
+	.ai-accounting-dashboard-container .aa-head { flex-wrap: wrap; gap: 6px 12px; }
+	.ai-accounting-dashboard-container .aa-head .ap-head-actions { margin-inline-start: auto; }
+	.ai-accounting-dashboard-container .aa-summary { gap: 10px 24px; }
+	/* A long name breaks before it can push the amount out of the pane. */
+	.ai-accounting-dashboard-container .aa-table td { overflow-wrap: anywhere; }
+	.ai-accounting-dashboard-container .aa-table .aa-amount-cell { overflow-wrap: normal; white-space: nowrap; }
+	.ai-accounting-dashboard-container .aa-add-row input[type="text"] { min-width: 0; width: 100%; }
+	.ai-accounting-dashboard-container .aa-metric.is-main { flex-basis: 100%; }
+	.ai-accounting-dashboard-container .aa-metric:not(.is-main) .aa-metric-value { min-height: 24px; }
+	.ai-accounting-dashboard-container .aa-metric:not(.is-main) .ap-stat-value { line-height: 24px; }
 	/* The sample notice puts its button under the sentence instead of squeezing the sentence into a column. */
 	.ai-accounting-dashboard-container .aa-demo-banner { flex-wrap: wrap; }
 	.ai-accounting-dashboard-container .aa-demo-banner > .ap-grow { flex-basis: 100%; }
@@ -654,24 +701,6 @@
 	.ai-accounting-dashboard-container .aa-line-row .aa-line-more { margin-left: auto; }
 	.ai-accounting-dashboard-container .quick-form-wrapper.aa-has-line { padding: 12px; }
 }
-
-/* Totals */
-.ai-accounting-dashboard-container .aa-totals .aa-metric.is-main .ap-label { margin-bottom: 2px; }
-
-.ai-accounting-dashboard-container .aa-minor-metrics {
-	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 8px;
-	margin-top: 12px;
-	padding-top: 10px;
-	border-top: 0.5px solid var(--ap-sep);
-}
-
-.ai-accounting-dashboard-container .aa-minor-metrics .ap-label { margin-bottom: 0; white-space: nowrap; }
-.ai-accounting-dashboard-container .aa-minor-metrics .ap-label::before { display: none; }
-.ai-accounting-dashboard-container .aa-minor-metrics .ap-stat-value { font-size: 1em; }
-.ai-accounting-dashboard-container .aa-minor-metrics .ap-stat-unit { display: none; }
-.ai-accounting-dashboard-container > .dashboard-grid > .aa-totals { margin-bottom: 16px; }
 
 /* The month in a few lines (Charts tab, month view) */
 .ai-accounting-dashboard-container > .dashboard-grid > .aa-review { margin-bottom: 16px; }
@@ -718,7 +747,7 @@
 .ai-accounting-dashboard-container .aa-table th {
 	padding: 6px 8px;
 	border-bottom: 1px solid var(--ap-sep);
-	color: var(--ap-label-3);
+	color: var(--ap-label-2);
 	font-size: var(--font-ui-smaller);
 	font-weight: 500;
 	text-align: left;
@@ -740,9 +769,9 @@
 	border-bottom: 1px solid var(--ap-sep);
 }
 
-.ai-accounting-dashboard-container .aa-day-row:first-child td { padding-top: 6px; }
+.ai-accounting-dashboard-container .aa-add-row + .aa-day-row td { padding-top: 10px; }
 .ai-accounting-dashboard-container .aa-day-label { font-family: var(--ap-font); font-weight: 600; color: var(--ap-label); }
-.ai-accounting-dashboard-container .aa-day-total { float: right; color: var(--ap-label-3); }
+.ai-accounting-dashboard-container .aa-day-total { float: right; color: var(--ap-label-2); }
 
 .ai-accounting-dashboard-container .aa-amount-cell {
 	font-weight: 600;
@@ -758,8 +787,9 @@
 	margin-right: 6px;
 	border-radius: 50%;
 	background: color-mix(in srgb, var(--aa-user) 22%, transparent);
-	color: var(--aa-user);
-	font-size: 10px;
+	color: color-mix(in srgb, var(--aa-user) 25%, var(--ap-label));
+	font-size: 12px;
+	line-height: 1;
 	font-weight: 700;
 	vertical-align: middle;
 }
@@ -771,7 +801,7 @@
 .ai-accounting-dashboard-container .aa-tx-row:hover .action-cell button { opacity: 1; }
 .ai-accounting-dashboard-container .action-cell button:disabled { opacity: 0.25; }
 
-.ai-accounting-dashboard-container .aa-add-row td { border-bottom: none; padding-top: 10px; }
+.ai-accounting-dashboard-container .aa-add-row td { border-bottom: none; padding-block: 10px 6px; }
 .ai-accounting-dashboard-container .aa-add-row input { width: 100%; min-width: 0; }
 
 .ai-accounting-dashboard-container .inline-edit-input { width: 100%; }
@@ -958,12 +988,10 @@
 .ai-accounting-bases .aa-bases-row:active { background: var(--ap-fill-strong); }
 
 /* Serif numbers (on by default): the period total, a step up because Didot sets smaller. The face comes from styles/ap-signature.css. */
-.ai-accounting-dashboard-container.ap-signed .aa-metric.is-main .ap-sig-num { font-size: 30px; line-height: 32px; }
 
 /* Income */
 .ai-accounting-dashboard-container .quick-form-inline .is-hidden { display: none; }
-.ai-accounting-dashboard-container .aa-minor-metrics.is-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ai-accounting-dashboard-container .aa-amount-cell.is-income { color: var(--color-green); }
+.ai-accounting-dashboard-container .aa-amount-cell.is-income { color: color-mix(in srgb, var(--color-green) 45%, var(--ap-label)); }
 
 /* Settings: the feedback links at the bottom */
 .aa-settings .setting-item.aa-feedback {

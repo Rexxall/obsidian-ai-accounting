@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The ledger page opens with what you spent this period, next to income, refunds and the number of entries. The month in the title is also where you choose the period. A new entry goes in at the top of the table, and fields have an edge you can see.
 - Recommended models are up to date: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.2 Sol. When a service lists a newer version of a recommended model, that one is recommended instead. A model you already chose stays as it is.
 
 ## 0.12.0

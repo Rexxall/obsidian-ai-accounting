@@ -12,8 +12,24 @@ test('the cards go under the table before they could cover it, and the table scr
 	assert.match(css, /\.aa-ledger-main \{ min-width: 0; overflow-x: auto; \}/);
 });
 
-test('in a narrow pane the sample notice wraps its button under the sentence', () => {
-	assert.match(css, /\.aa-demo-banner \{ flex-wrap: wrap; \}/);
+test('the sample notice is one line of text, not a card like the ones that need an answer', () => {
+	assert.match(css, /\.aa-demo-line \{ display: flex; flex-wrap: wrap;/);
+	assert.doesNotMatch(dashboard, /is-accent aa-demo/);
+});
+
+test('the period and its totals come first, once, above the search and the filters', () => {
+	const at = text => { const i = dashboard.indexOf(text); assert.notEqual(i, -1, text); assert.equal(dashboard.indexOf(text, i + 1), -1, `${text} appears once`); return i; };
+	const order = ["cls: 'aa-period' }", "createDiv({ cls: 'aa-summary' })", "cls: 'aa-toolbar' }", 'this.renderQuickForm(container);', 'this.renderDemoLine(container);'].map(at);
+	assert.deepEqual(order, [...order].sort((a, b) => a - b));
+	at("total.valEl.id = 'aa-dynamic-total-val'");
+	at("count.valEl.id = 'aa-dynamic-count-val'");
+	assert.doesNotMatch(dashboard, /renderTotals/);
+});
+
+test('a search or a filter names the total as matches, and drops today, this week and what is left over', () => {
+	assert.match(dashboard, /if \(this\.showsNow\(\) && !this\.isNarrowed\(\)\)/);
+	assert.match(dashboard, /if \(!this\.isNarrowed\(\)\) income\.card/);
+	assert.match(dashboard, /if \(this\.isNarrowed\(\)\) return tr\('Spent in matches', '匹配支出'\);/);
 });
 
 test('an empty ledger shows one strong button: Add is plain until there are rows', () => {

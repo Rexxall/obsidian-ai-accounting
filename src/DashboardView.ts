@@ -348,10 +348,18 @@ export class DashboardView extends ItemView {
     }
 
     private renderHeader(container: HTMLElement, ctx: RenderContext) {
-        const head = container.createDiv({ cls: 'ap-head ap-bar-glass aa-head' });
-        const headMain = head.createDiv({ cls: 'ap-head-main' });
-        headMain.createDiv({ cls: 'ap-eyebrow', text: tr('AI Accounting', 'AI Accounting · 我的账本') });
-        headMain.createEl('h1', { cls: 'ap-title', text: this.formatPeriodTitle(ctx) });
+        const head = container.createDiv({ cls: 'ap-head aa-head' });
+        // The period is the page's title: step back or forward, or click it to pick another.
+        const period = head.createDiv({ cls: 'aa-period' });
+        const prevBtn = period.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Previous', '上一段') } });
+        setIcon(prevBtn, 'chevron-left');
+        prevBtn.onclick = async () => { this.adjustDate(-1); await this.render(); };
+        const periodBtn = period.createEl('h1', { cls: 'ap-title' }).createEl('button', { cls: 'aa-period-pill', text: this.formatPeriodTitle(ctx), attr: { 'aria-description': tr('Choose period', '选择时间'), 'aria-haspopup': 'dialog' } });
+        setIcon(periodBtn.createSpan(), 'chevron-down');
+        periodBtn.onclick = () => this.openPeriodPicker(periodBtn);
+        const nextBtn = period.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Next', '下一段') } });
+        setIcon(nextBtn, 'chevron-right');
+        nextBtn.onclick = async () => { this.adjustDate(1); await this.render(); };
 
         const actions = head.createDiv({ cls: 'ap-head-actions' });
         const refreshBtn = actions.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Refresh', '刷新') } });
@@ -383,25 +391,16 @@ export class DashboardView extends ItemView {
             qf.querySelector<HTMLInputElement>(this.lineFirst ? '.aa-line-input' : '.aa-amount-input')?.focus();
         };
 
-        // Tabs, scope and period
+        // Filled by renderGrid, so it follows the search and the filters below it.
+        container.createDiv({ cls: 'aa-summary' });
+        this.renderDrafts(container);
+
         const toolbar = container.createDiv({ cls: 'aa-toolbar' });
         const tabs = toolbar.createDiv({ cls: 'ap-seg' });
         [PanelTab.Transactions, PanelTab.Charts].forEach(key => {
             const btn = tabs.createEl('button', { text: key === PanelTab.Transactions ? tr('Transactions', '明细') : tr('Charts', '分析'), cls: this.currentTab === key ? 'is-active' : '' });
             btn.onclick = () => { this.currentTab = key; void this.render(); };
         });
-
-        // One capsule for the period: step back or forward, or click the label to pick.
-        const period = toolbar.createDiv({ cls: 'aa-period' });
-        const prevBtn = period.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Previous', '上一段') } });
-        setIcon(prevBtn, 'chevron-left');
-        prevBtn.onclick = async () => { this.adjustDate(-1); await this.render(); };
-        const periodBtn = period.createEl('button', { cls: 'ap-pill-select aa-period-pill', text: this.formatPeriodTitle(ctx), attr: { 'aria-label': tr('Choose period', '选择时间'), 'aria-haspopup': 'dialog' } });
-        setIcon(periodBtn.createSpan(), 'chevron-down');
-        periodBtn.onclick = () => this.openPeriodPicker(periodBtn);
-        const nextBtn = period.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Next', '下一段') } });
-        setIcon(nextBtn, 'chevron-right');
-        nextBtn.onclick = async () => { this.adjustDate(1); await this.render(); };
 
         const spacer = toolbar.createDiv({ cls: 'ap-grow' });
         if (this.currentTab === PanelTab.Transactions) {
@@ -424,11 +423,11 @@ export class DashboardView extends ItemView {
         filterBtn.onclick = () => this.openFilters(filterBtn, ctx);
 
         this.renderQuickForm(container);
-        this.renderDraftsAndDemo(container);
+        this.renderDemoLine(container);
     }
 
-    /** AI drafts waiting for review, and a way out of the sample rows. */
-    private renderDraftsAndDemo(container: HTMLElement) {
+    /** AI drafts waiting for review, and entries that have no rate yet. */
+    private renderDrafts(container: HTMLElement) {
         const drafts = this.plugin.settings.drafts;
         if (drafts.length > 0) {
             const box = container.createDiv({ cls: 'ap-notice aa-drafts' });
@@ -445,13 +444,17 @@ export class DashboardView extends ItemView {
             box.createSpan({ cls: 'ap-grow', text: tr(`${noRate.length} earlier entries in ${[...new Set(noRate.map(t => t.noRate))].join(', ')} have no rate to ${this.plugin.settings.baseCurrency} and are left out of the totals.`, `以前的 ${noRate.length} 笔（${[...new Set(noRate.map(t => t.noRate))].join('、')}）没有换成 ${this.plugin.settings.baseCurrency} 的汇率，没算进合计。`) });
             box.createEl('button', { text: tr('Enter rate', '填汇率') }).onclick = () => void this.plugin.enterMissingRates(noRate);
         }
+    }
+
+    /** One quiet line while the sample rows are there, with the way out of them. */
+    private renderDemoLine(container: HTMLElement) {
         const demo = this.allStats.flatMap(s => s.transactions).filter(t => t.id?.startsWith(DEMO_PREFIX));
         if (demo.length > 0) {
-            const box = container.createDiv({ cls: 'ap-notice is-accent aa-demo-banner' });
+            const box = container.createDiv({ cls: 'aa-demo-line' });
             // The rows carry the marker of the language they were loaded in; name the one that is there.
             const marker = demo.some(t => (t.description || '').includes('【示例】')) ? '【示例】' : '[Sample]';
-            box.createSpan({ cls: 'ap-grow', text: tr(`You are looking at ${demo.length} sample rows. They are marked ${marker} in the ledger.`, `正在看 ${demo.length} 笔示例账目，账本里标着${marker}。`) });
-            const remove = box.createEl('button', { text: tr('Remove samples', '删除示例') });
+            box.createSpan({ text: tr(`${demo.length} sample rows, marked ${marker}`, `${demo.length} 笔示例，标着${marker}`) });
+            const remove = box.createEl('button', { cls: 'aa-text-btn', text: tr('Remove samples', '删除示例') });
             remove.onclick = async () => {
                 remove.disabled = true;
                 for (const tx of demo) await this.plugin.dataService.deleteTransaction(tx);
@@ -494,6 +497,22 @@ export class DashboardView extends ItemView {
         if (this.chartScope === 'year') return tr(`${y}`, `${y} 年`);
         if (this.chartScope === 'month') return isZh() ? `${y} 年 ${m} 月` : new Date(y ?? 1970, (m ?? 1) - 1, 1).toLocaleDateString('en', { year: 'numeric', month: 'long' });
         return isZh() ? `${y} 年 ${m} 月 ${d} 日` : new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' });
+    }
+
+    /** Whether today is in the period on screen. */
+    private showsNow(): boolean {
+        return localDate().startsWith(this.viewedPeriod());
+    }
+
+    /** A search or a filter is on, so the figures cover only the matching rows. */
+    private isNarrowed(): boolean {
+        return !!this.searchQuery.trim() || this.activeFilterCount() > 0;
+    }
+
+    private spentLabel(): string {
+        if (this.isNarrowed()) return tr('Spent in matches', '匹配支出');
+        if (!this.showsNow()) return tr('Spent', '支出');
+        return this.chartScope === 'year' ? tr('Spent this year', '今年支出') : this.chartScope === 'month' ? tr('Spent this month', '本月支出') : tr('Spent today', '今日支出');
     }
 
     /** Filters that narrow the ledger; the time scope and display currency are not counted. */
@@ -801,6 +820,7 @@ export class DashboardView extends ItemView {
             return;
         }
         if (this.allStats.length === 0 || !rawStats) {
+            this.contentEl.querySelector('.aa-summary')?.empty();
             // One next step per state: an empty ledger gets samples, an empty period goes to the latest month with rows.
             const empty = dashboardGrid.createDiv({ cls: 'ap-card aa-empty-state' });
             if (this.allStats.every(s => s.transactions.length === 0)) {
@@ -850,33 +870,37 @@ export class DashboardView extends ItemView {
             Promise.all(weekTx.map(t => this.plugin.fxService.convert(spent(t), baseCur, targetCur, t.date))).then(arr => arr.reduce((a, b) => a + b, 0))
         ]);
 
-        const renderTotals = (parent: HTMLElement) => {
-            const card = parent.createDiv({ cls: 'ap-card aa-totals' });
-            const total = this.createMetricCard(card, tr('Spent in period', '期间支出'), this.formatAmount(displayStats.total), this.displayCurrency, 'is-main');
+        // Money back is already taken off the total; here it is also shown on its own.
+        const refunds = (await Promise.all(displayStats.transactions.filter(t => !t.noRate && spent(t) < 0)
+            .map(t => this.plugin.fxService.convert(-spent(t), baseCur, targetCur, t.date)))).reduce((a, b) => a + b, 0);
+        const summary = this.contentEl.querySelector<HTMLElement>('.aa-summary');
+        if (summary) {
+            summary.empty();
+            const total = this.createMetricCard(summary, this.spentLabel(), this.formatAmount(displayStats.total), targetCur, 'is-main');
             total.valEl.addClass('ap-sig-num');
             total.labelEl.id = 'aa-dynamic-total-label';
             total.valEl.id = 'aa-dynamic-total-val';
+            // Today and this week cover the whole ledger, so they stay out of a searched, filtered or other period.
+            if (this.showsNow() && !this.isNarrowed()) {
+                total.card.createDiv({ cls: 'aa-metric-note', text: tr(`Today ${this.formatAmount(todayTotal)} · This week ${this.formatAmount(weekTotal)}`, `今日 ${this.formatAmount(todayTotal)} · 本周 ${this.formatAmount(weekTotal)}`) });
+            }
             // Income and what is left, once the ledger records any income at all.
             if (allTx.some(t => entryKind(t) === 'income')) {
-                const flow = card.createDiv({ cls: 'aa-minor-metrics is-flow' });
-                this.createMetricCard(flow, tr('Income', '收入'), this.formatAmount(displayStats.income), this.displayCurrency, 'is-income');
-                this.createMetricCard(flow, tr('Left over', '结余'), this.formatAmount(displayStats.income - displayStats.total), this.displayCurrency);
+                const income = this.createMetricCard(summary, tr('Income', '收入'), this.formatAmount(displayStats.income), targetCur, 'is-income');
+                // What is left over only means something for the whole period.
+                if (!this.isNarrowed()) income.card.createDiv({ cls: 'aa-metric-note', text: tr(`Left over ${this.formatAmount(displayStats.income - displayStats.total)}`, `结余 ${this.formatAmount(displayStats.income - displayStats.total)}`) });
             }
-            const minor = card.createDiv({ cls: 'aa-minor-metrics' });
-            const count = this.createMetricCard(minor, tr('Transactions', '交易笔数'), displayStats.transactions.length.toString(), tr('', '笔'));
+            if (refunds > 0) this.createMetricCard(summary, tr('Refunds', '退款'), this.formatAmount(refunds), targetCur);
+            const count = this.createMetricCard(summary, tr('Entries', '笔数'), displayStats.transactions.length.toString());
             count.labelEl.id = 'aa-dynamic-count-label';
             count.valEl.id = 'aa-dynamic-count-val';
-            this.createMetricCard(minor, tr('Today', '今日'), this.formatAmount(todayTotal), this.displayCurrency);
-            this.createMetricCard(minor, tr('This week', '本周'), this.formatAmount(weekTotal), this.displayCurrency);
-        };
+        }
 
         if (this.currentTab === PanelTab.Transactions) {
-            // The ledger is the main column; totals and categories sit beside it.
+            // The ledger is the main column; where the money went sits beside it, or below in a narrow pane.
             const layout = dashboardGrid.createDiv({ cls: 'aa-ledger-layout' });
             const main = layout.createDiv({ cls: 'aa-ledger-main' });
             const aside = layout.createDiv({ cls: 'aa-ledger-aside' });
-            renderTotals(aside);
-            this.renderBudget(aside, allTx);
 
             const where = aside.createDiv({ cls: 'ap-card is-flat aa-where' });
             where.createDiv({ cls: 'ap-label', text: tr('Where it went', '花在哪') });
@@ -901,9 +925,9 @@ export class DashboardView extends ItemView {
                 };
             });
 
+            this.renderBudget(aside, allTx);
             void this.renderTransactionDetailView(main, aside, displayStats, navDisplayStats);
         } else if (this.currentTab === PanelTab.Charts) {
-            renderTotals(dashboardGrid);
             if (this.chartScope === 'month') this.renderMonthReview(dashboardGrid, ctx.yyyy_mm);
             const charts = dashboardGrid.createDiv({ cls: 'aa-charts' });
 
@@ -1094,11 +1118,11 @@ export class DashboardView extends ItemView {
     // 辅助：创建指标卡片
     private createMetricCard(parent: HTMLElement, label: string, value: string, suffix: string = '', cls: string = '') {
         const card = parent.createDiv({ cls: `aa-metric ${cls}`.trim() });
-        const labelEl = card.createSpan({ text: label, cls: 'ap-label' });
-        const valContainer = card.createDiv();
+        const labelEl = card.createDiv({ text: label, cls: 'ap-label' });
+        const valContainer = card.createDiv({ cls: 'aa-metric-value' });
         const valEl = valContainer.createSpan({ text: value, cls: 'ap-stat-value' });
         if (suffix) valContainer.createSpan({ text: suffix, cls: 'ap-stat-unit' });
-        return { labelEl, valEl };
+        return { card, labelEl, valEl };
     }
 
     // 辅助：合并所有月份为一个数据集，便于跨月过滤
@@ -1345,10 +1369,10 @@ export class DashboardView extends ItemView {
                         totalAmt += displayAmt;
                     }
 
-                    labelTotal.innerText = isSelecting ? tr('Selected total', '已选总和') : tr('Spent in period', '期间支出');
+                    labelTotal.innerText = isSelecting ? tr('Selected total', '已选总和') : this.spentLabel();
                     valTotal.innerText = this.formatAmount(totalAmt);
                     
-                    labelCount.innerText = isSelecting ? tr('Selected', '选中笔数') : tr('Matching', '匹配笔数');
+                    labelCount.innerText = isSelecting ? tr('Selected', '选中笔数') : tr('Entries', '笔数');
                     valCount.innerText = targetTransactions.length.toString();
 
                     if (isSelecting) {
@@ -1487,6 +1511,67 @@ export class DashboardView extends ItemView {
                 detailHeaderRow.createEl('th', { text: tr('Actions', '操作'), cls: 'hide-mobile', attr: { 'data-hide': 'mobile' } });
 
                 const detailTbody = detailTable.createEl('tbody');
+
+                // A new entry goes in at the top, above the rows, in the same columns.
+                const addRow = detailTbody.createEl('tr', { cls: 'aa-add-row quick-add-row' });
+                addRow.createEl('td', { cls: 'checkbox-col hide-mobile', attr: { 'data-hide': 'mobile' } });
+
+                // Show date input in Quick Add row for non-day scopes
+                const dateEntryTd = addRow.createEl('td', { cls: 'date-col hide-mobile', attr: { 'data-hide': 'mobile' } });
+                const dateEntryInput = dateEntryTd.createEl('input', { type: 'date', cls: 'quick-add-date-input' });
+
+                // Set default date for Quick Add
+                // Today when today is in the period on screen; the date column is hidden in this row, so a silent "1st of the month" would be wrong.
+                const defaultAddDate = entryDateFor(this.chartScope, displayDate, localDate());
+                dateEntryInput.value = defaultAddDate;
+
+                const descTd = addRow.createEl('td');
+                const descInput = descTd.createEl('input', { type: 'text', attr: { placeholder: tr('New entry…', '新账目描述...') } });
+
+                const catTd = addRow.createEl('td', { cls: 'hide-mobile', attr: { 'data-hide': 'mobile' } });
+                const catInput = catTd.createEl('input', { type: 'text', attr: { placeholder: tr('Category', '分类') } });
+
+                const amountTd = addRow.createEl('td');
+                const amountInput = amountTd.createEl('input', { type: 'text', attr: { placeholder: `${tr('Amount', '金额')} (${this.displayCurrency})`, inputmode: 'decimal' } });
+
+                const payTd = addRow.createEl('td', { cls: 'hide-mobile', attr: { 'data-hide': 'mobile' } });
+                const payInput = payTd.createEl('input', { type: 'text', attr: { placeholder: tr('Payment method', '支付方式') } });
+
+                const addCell = addRow.createEl('td', { cls: 'action-cell hide-mobile', attr: { 'data-hide': 'mobile' } });
+                const saveBtn = addCell.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Quick add', '快速添加') } });
+                setIcon(saveBtn, 'plus-circle');
+
+                const handleAdd = async () => {
+                    if (saveBtn.disabled) return;
+                    const amount = readAmountInput(amountInput.value);
+                    if (!amount || amount <= 0) {
+                        new Notice(amount === null && amountInput.value.trim() ? amountHint() : tr('Enter a valid amount.', '请输入有效金额'));
+                        return;
+                    }
+                    const desc = descInput.value || '未命名交易';
+                    const category = catInput.value || '其他';
+                    const payment = payInput.value || '未分类';
+                    const date = dateEntryInput.value || defaultAddDate;
+                    // The row has no currency field: the amount is in the currency the page shows, as in 0.10.1.
+                    const currency = this.displayCurrency;
+
+                    saveBtn.disabled = true;
+                    const entered = await this.enter({ date, description: desc, category, amount, currency, paymentMethod: payment });
+                    saveBtn.disabled = false;
+                    if (!entered) return;
+
+                    new Notice(tr('Entry added.', '账目已添加'));
+                    await this.refresh();
+                };
+
+                saveBtn.onclick = handleAdd;
+                [descInput, catInput, amountInput, payInput].forEach(input => {
+                    input.onkeydown = (e) => {
+            if (isImeKey(e)) return;
+                        if (e.key === 'Enter') void handleAdd();
+                    };
+                });
+
                 // Same date, description and amount more than once: real repeat purchases, kept apart on purpose.
                 const twinCounts = new Map<string, number>();
                 for (const tx of filteredTransactions) {
@@ -1738,66 +1823,6 @@ export class DashboardView extends ItemView {
                 }
 
                 for (const day of dayTotals.values()) day.el.setText(`${this.formatAmount(day.total)} ${this.displayCurrency}`);
-
-                // --- Inline Quick Add Row ---
-                const addRow = detailTbody.createEl('tr', { cls: 'aa-add-row quick-add-row' });
-                addRow.createEl('td', { cls: 'checkbox-col hide-mobile', attr: { 'data-hide': 'mobile' } });
-
-                // Show date input in Quick Add row for non-day scopes
-                const dateEntryTd = addRow.createEl('td', { cls: 'date-col hide-mobile', attr: { 'data-hide': 'mobile' } });
-                const dateEntryInput = dateEntryTd.createEl('input', { type: 'date', cls: 'quick-add-date-input' });
-
-                // Set default date for Quick Add
-                // Today when today is in the period on screen; the date column is hidden in this row, so a silent "1st of the month" would be wrong.
-                const defaultAddDate = entryDateFor(this.chartScope, displayDate, localDate());
-                dateEntryInput.value = defaultAddDate;
-
-                const descTd = addRow.createEl('td');
-                const descInput = descTd.createEl('input', { type: 'text', attr: { placeholder: tr('New entry…', '新账目描述...') } });
-
-                const catTd = addRow.createEl('td', { cls: 'hide-mobile', attr: { 'data-hide': 'mobile' } });
-                const catInput = catTd.createEl('input', { type: 'text', attr: { placeholder: tr('Category', '分类') } });
-
-                const amountTd = addRow.createEl('td');
-                const amountInput = amountTd.createEl('input', { type: 'text', attr: { placeholder: `${tr('Amount', '金额')} (${this.displayCurrency})`, inputmode: 'decimal' } });
-
-                const payTd = addRow.createEl('td', { cls: 'hide-mobile', attr: { 'data-hide': 'mobile' } });
-                const payInput = payTd.createEl('input', { type: 'text', attr: { placeholder: tr('Payment method', '支付方式') } });
-
-                const actionsCell = addRow.createEl('td', { cls: 'action-cell hide-mobile', attr: { 'data-hide': 'mobile' } });
-                const saveBtn = actionsCell.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': tr('Quick add', '快速添加') } });
-                setIcon(saveBtn, 'plus-circle');
-
-                const handleAdd = async () => {
-                    if (saveBtn.disabled) return;
-                    const amount = readAmountInput(amountInput.value);
-                    if (!amount || amount <= 0) {
-                        new Notice(amount === null && amountInput.value.trim() ? amountHint() : tr('Enter a valid amount.', '请输入有效金额'));
-                        return;
-                    }
-                    const desc = descInput.value || '未命名交易';
-                    const category = catInput.value || '其他';
-                    const payment = payInput.value || '未分类';
-                    const date = dateEntryInput.value || defaultAddDate;
-                    // The row has no currency field: the amount is in the currency the page shows, as in 0.10.1.
-                    const currency = this.displayCurrency;
-
-                    saveBtn.disabled = true;
-                    const entered = await this.enter({ date, description: desc, category, amount, currency, paymentMethod: payment });
-                    saveBtn.disabled = false;
-                    if (!entered) return;
-
-                    new Notice(tr('Entry added.', '账目已添加'));
-                    await this.refresh();
-                };
-
-                saveBtn.onclick = handleAdd;
-                [descInput, catInput, amountInput, payInput].forEach(input => {
-                    input.onkeydown = (e) => {
-            if (isImeKey(e)) return;
-                        if (e.key === 'Enter') void handleAdd();
-                    };
-                });
             } else {
                 detailsCard.createDiv({ cls: 'ap-cap', text: tr('No transactions yet', '暂无交易记录') });
             }
@@ -1930,7 +1955,7 @@ export class DashboardView extends ItemView {
                             labels: {
                                 color: textColor,
                                 boxWidth: 12,
-                                font: { size: 11 }
+                                font: { size: 12 }
                             }
                         }
                     }
@@ -2052,7 +2077,7 @@ export class DashboardView extends ItemView {
                         labels: {
                             color: textColor,
                             boxWidth: 10,
-                            font: { size: 10 }
+                            font: { size: 12 }
                         }
                     }
                 }
@@ -2087,7 +2112,7 @@ export class DashboardView extends ItemView {
                         labels: {
                             color: textColor,
                             boxWidth: 10,
-                            font: { size: 10 }
+                            font: { size: 12 }
                         }
                     },
                     tooltip: {
@@ -2150,7 +2175,7 @@ export class DashboardView extends ItemView {
                         labels: {
                             color: textColor,
                             boxWidth: 10,
-                            font: { size: 10 }
+                            font: { size: 12 }
                         }
                     },
                     tooltip: {
