@@ -1,6 +1,8 @@
 # Notes for coding agents
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) first for setup and the checks. This page lists the rules a change must keep that the code does not make obvious.
+Read [CONTRIBUTING.md](.github/CONTRIBUTING.md) first for setup and the checks. This page lists the rules a change must keep that the code does not make obvious.
+
+Keep the repository root to what a visitor or a tool needs there: source in `src/`, tests in `tests/`, scripts and tool configuration in `tools/`, documents in `docs/`.
 
 ## Before you call a change done
 
@@ -10,7 +12,7 @@ Run what CI runs (`.github/workflows/ci.yml`), in this order, and get exit code 
 npm ci
 npm run lint                         # eslint (Obsidian rules + scorecard rules) and stylelint, zero warnings allowed
 npm test                             # node --test tests/*.test.cjs, no network
-node scripts/docs-sync.mjs --check   # README version facts match manifest.json
+node tools/docs-sync.mjs --check   # README version facts match manifest.json
 npm run build                        # styles.css, tsc, main.js
 git diff --exit-code -- styles.css manifest.json
 ```
@@ -19,10 +21,10 @@ Add or update a test in `tests/` for every behaviour change. Tests load a source
 
 ## Generated or shared files: do not edit by hand
 
-- `styles.css` is built by `styles/build.mjs`. Edit `styles/plugin.css`, run `npm run styles`, commit both.
-- `styles/apple-kit.css`, `styles/ap-helpers.css` and `styles/ap-signature.css` are the same file in several plugins. Put plugin-specific rules in `styles/plugin.css`.
+- `styles.css` is built by `src/styles/build.mjs`. Edit `src/styles/plugin.css`, run `npm run styles`, commit both.
+- `src/styles/apple-kit.css`, `src/styles/ap-helpers.css` and `src/styles/ap-signature.css` are the same file in several plugins. Put plugin-specific rules in `src/styles/plugin.css`.
 - `src/vendor/rex-ai-kit/` is generated from the upstream rex-ai-kit library ("Do not edit here"). Describe a needed change in an issue instead.
-- Text between `<!-- DOCS-SYNC:START … -->` and `<!-- DOCS-SYNC:END -->` in the READMEs is written by `node scripts/docs-sync.mjs`.
+- Text between `<!-- DOCS-SYNC:START … -->` and `<!-- DOCS-SYNC:END -->` in the READMEs is written by `node tools/docs-sync.mjs`.
 - `main.js` is a build output and is not committed.
 
 ## Releases belong to the maintainer

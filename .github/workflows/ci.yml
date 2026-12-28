@@ -42,13 +42,13 @@ jobs:
       - name: Test
         run: npm test
 
-      # Versions in the READMEs and README images must match manifest.json (scripts/docs-sync.mjs).
+      # Versions in the READMEs and README images must match manifest.json (tools/docs-sync.mjs).
       - name: README facts
-        run: node scripts/docs-sync.mjs --check
+        run: node tools/docs-sync.mjs --check
 
       - name: Build
         run: npm run build
 
-      # styles.css is generated from styles/ and committed; the build must not change it.
+      # styles.css is generated from src/styles/ and committed; the build must not change it.
       - name: Reject generated drift
         run: git diff --exit-code -- styles.css manifest.json

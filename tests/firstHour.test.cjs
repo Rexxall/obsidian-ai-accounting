@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 
-const css = readFileSync('styles/plugin.css', 'utf8');
+const css = readFileSync('src/styles/plugin.css', 'utf8');
 const dashboard = readFileSync('src/DashboardView.ts', 'utf8');
 const settings = readFileSync('src/settings.ts', 'utf8');
 

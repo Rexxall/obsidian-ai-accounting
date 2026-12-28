@@ -178,7 +178,7 @@
 <details>
 <summary><b>开发和更新记录</b></summary>
 
-构建、样式生成、CI、发布和提 issue 的方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+构建、样式生成、CI、发布和提 issue 的方式见 [CONTRIBUTING.md](.github/CONTRIBUTING.md)。
 
 <b>0.12.0</b>： `1,280.50` 这样的金额会完整读入；一张卡的退款不再改掉另一张卡的消费；换报表币种后，以前的账按当天汇率换算。完整列表见 [CHANGELOG.md](CHANGELOG.md)。
 

@@ -178,7 +178,7 @@ Obsidian デスクトップ版の「設定 → 一般」でコマンドライン
 <details>
 <summary><b>開発と変更履歴</b></summary>
 
-ビルド、スタイルの生成、CI、リリース、不具合報告は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
+ビルド、スタイルの生成、CI、リリース、不具合報告は [CONTRIBUTING.md](.github/CONTRIBUTING.md) を参照してください。
 
 <b>0.12.0</b>： `1,280.50` のような金額を最後まで読み取ります。あるカードの返金が別のカードの支出を書き換えません。集計通貨を変えると、以前の記録もその日のレートで換算します。全項目は [CHANGELOG.md](CHANGELOG.md) にあります。
 

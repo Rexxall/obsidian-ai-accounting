@@ -5,11 +5,11 @@
   "main": "main.js",
   "type": "module",
   "scripts": {
-    "dev": "node esbuild.config.mjs",
-    "build": "node styles/build.mjs && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
-    "styles": "node styles/build.mjs",
-    "version": "node version-bump.mjs && git add manifest.json versions.json",
-    "lint": "eslint --max-warnings 0 . && eslint --max-warnings 0 -c eslint.scorecard.config.mjs . && stylelint --max-warnings 0 \"styles/*.css\" styles.css",
+    "dev": "node tools/build.mjs",
+    "build": "node src/styles/build.mjs && tsc -noEmit -skipLibCheck && node tools/build.mjs production",
+    "styles": "node src/styles/build.mjs",
+    "version": "node tools/version-bump.mjs && git add manifest.json versions.json",
+    "lint": "eslint --max-warnings 0 -c tools/eslint.config.mjs . && eslint --max-warnings 0 -c tools/eslint.scorecard.config.mjs . && stylelint --max-warnings 0 \"src/styles/*.css\" styles.css",
     "test": "node --test tests/*.test.cjs"
   },
   "keywords": [],
@@ -30,5 +30,16 @@
     "chart.js": "^4.5.1",
     "obsidian": "^1.14.4"
   },
-  "author": "Rexxall"
+  "author": "Rexxall",
+  "stylelint": {
+    "rules": {
+      "declaration-no-important": true,
+      "property-disallowed-list": [
+        "all"
+      ],
+      "selector-pseudo-class-disallowed-list": [
+        "has"
+      ]
+    }
+  }
 }

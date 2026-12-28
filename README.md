@@ -178,7 +178,7 @@ The plugin makes no other network requests.
 <details>
 <summary><b>Development and changelog</b></summary>
 
-Build commands, generated styles, CI, releases and issue reporting: [CONTRIBUTING.md](CONTRIBUTING.md).
+Build commands, generated styles, CI, releases and issue reporting: [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 <b>0.12.0</b>: Amounts such as `1,280.50` are read in full, a refund from one card no longer changes another card's purchase, and earlier entries are converted when you change the report currency. Full list in [CHANGELOG.md](CHANGELOG.md).
 
