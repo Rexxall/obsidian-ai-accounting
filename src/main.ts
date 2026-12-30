@@ -18,6 +18,7 @@ import { PendingDraft } from "./settings";
 import { TaskProgress } from "./ai/progress";
 import { AiError, createAiClient } from "./ai/kit";
 import { moveKeys } from "./services/migrate";
+import { localDay, readDataFile, setAside } from "./services/dataFile";
 import { isZh, tr } from "./i18n";
 import { decodeStatement, readStatement } from "./services/statement";
 import { Origin, fromHistory, learn } from "./services/categorize";
@@ -44,6 +45,9 @@ export default class AccountingPlugin extends Plugin {
 	/** Shared AI layer: providers, Keychain keys, model lists. */
 	ai: AiClient;
 	dataService: DataService;
+	/** data.json is there but could not be read: the defaults in memory must not replace it unseen. */
+	private dataUnreadable = false;
+	private settingTab: AccountingSettingTab | null = null;
 
 	async onload() {
 		await this.loadSettings();
@@ -176,7 +180,8 @@ export default class AccountingPlugin extends Plugin {
 			})
 		);
 
-		this.addSettingTab(new AccountingSettingTab(this.app, this));
+		this.settingTab = new AccountingSettingTab(this.app, this);
+		this.addSettingTab(this.settingTab);
 
 		this.addRibbonIcon('pie-chart', tr('Open accounting dashboard', '打开记账面板'), () => {
 			void this.activateView();
@@ -951,8 +956,10 @@ export default class AccountingPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		let data = await this.loadData() as Partial<AccountingSettings> | null;
-		const imported = !data ? await this.importFromOldId() : null;
+		const read = await readDataFile(() => this.loadData(), false);
+		this.dataUnreadable = read.state === 'unreadable';
+		let data = read.state === 'ok' ? read.data as Partial<AccountingSettings> : null;
+		const imported = read.state === 'missing' ? await this.importFromOldId() : null;
 		const importFailed = imported === 'failed';
 		if (imported && !importFailed) data = imported;
 		const legacyShape = !!data && ('aiProvider' in data || 'apiEndpoints' in data);
@@ -963,6 +970,10 @@ export default class AccountingPlugin extends Plugin {
 		if (importFailed) {
 			// Saving now would make the defaults this plugin's settings, and the old ones would never be asked for again.
 			this.app.workspace.onLayoutReady(() => new Notice(tr('AI Accounting: the settings of the old plugin could not be read. Restart Obsidian to try again before you change any setting or enter anything.', '记账：旧版插件的设置没读出来。请先重启 Obsidian 再试一次，在那之前先别改设置或记账。'), 0));
+			return;
+		}
+		if (this.dataUnreadable) {
+			this.app.workspace.onLayoutReady(() => new Notice(tr('AI Accounting could not read its settings file (data.json) and runs on the default settings. A copy is kept before anything is saved over it.', '记账：读不出设置文件（data.json），暂时用默认设置。覆盖它之前会先留一份副本。'), 0));
 			return;
 		}
 		if (imported || movedKeys || legacyShape || namedLedgers) await this.saveData(this.settings);
@@ -993,7 +1004,37 @@ export default class AccountingPlugin extends Plugin {
 		return moveKeys(this.settings.aiServices, this.app.secretStorage);
 	}
 
+	/** Copies an unreadable data.json aside before the first save over it. Returns false when nothing may be saved. */
+	private async mayOverwrite(): Promise<boolean> {
+		const { vault } = this.app;
+		const found = await setAside(vault.adapter, this.manifest.dir ?? `${vault.configDir}/plugins/${this.manifest.id}`, localDay());
+		if (found.state === 'unreadable') {
+			new Notice(tr('AI Accounting: not saved. The settings file (data.json) can be neither read nor copied.', '记账：没有保存。设置文件（data.json）既读不出，也无法复制。'), 10000);
+			return false;
+		}
+		this.dataUnreadable = false;
+		if (found.state === 'ok') {
+			// Whole again, for example once a sync has finished: what was saved comes back instead of being written over.
+			// The same object is filled, because the services hold it; drafts made meanwhile are kept.
+			const drafts = this.settings.drafts;
+			const saved = migrateSettings(found.data, DEFAULT_SETTINGS);
+			for (const key of Object.keys(this.settings) as Array<keyof AccountingSettings>) delete this.settings[key];
+			Object.assign(this.settings, saved);
+			this.settings.ledgerNames ??= defaultLedgerNames(isZh());
+			this.settings.drafts = [...this.settings.drafts.filter(old => !drafts.some(draft => draft.id === old.id)), ...drafts];
+			this.moveKeysToSecretStorage();
+			// The model lists of the file: the save that follows would replace them with the empty ones of this start.
+			if (this.ai) this.ai = createAiClient(this.app.secretStorage, this.settings.modelCache);
+			this.settingTab?.update();
+			new Notice(tr('AI Accounting: the settings file can be read again. Your saved settings are back; please make your last change once more.', '记账：设置文件又能读取了，已恢复原来的设置。刚才改的设置请再改一次。'), 10000);
+		} else if (found.state === 'aside' && found.backup) {
+			new Notice(`${tr('AI Accounting: the unreadable settings file was kept as', '记账：读不出的设置文件已另存为')} ${found.backup}`, 10000);
+		}
+		return true;
+	}
+
 	async saveSettings() {
+		if (this.dataUnreadable && !await this.mayOverwrite()) return;
 		if (this.ai) this.settings.modelCache = this.ai.cache.toJSON();
 		await this.saveData(this.settings);
 		if (this.ai) this.aiService = new AIService(this.settings, this.ai);
