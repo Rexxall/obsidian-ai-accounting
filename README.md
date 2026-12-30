@@ -131,7 +131,7 @@ Turn receipt photos and notes into a multi-currency Markdown ledger. The AI draf
 The plugin makes no other network requests.
 
 - **API keys** live in Obsidian's Keychain on this device. The plugin's settings file keeps only the key's name, so keys are not synced with your vault: on a new device, save the key in that device's Keychain.
-- **Ledgers, drafts and settings** stay in your vault (`Finances/Ledger YYYY-MM.md`, or `账本 YYYY-MM.md` with a Chinese interface, and the plugin's `data.json`). The prefix keeps a ledger from sharing its name with a monthly note.
+- **Ledgers, drafts and settings** stay in your vault (`Finances/Ledger YYYY-MM.md`, or `账本 YYYY-MM.md` with a Chinese interface, and the plugin's `data.json`). A `data.json` that cannot be read is copied beside it before it is replaced. The prefix keeps a ledger from sharing its name with a monthly note.
 - <b>Inbox folders send right away</b>. While an inbox folder is set, every image or text file put in it goes to the AI service at once. Leave the folder setting blank to turn this off.
 - <b>Statement imports send little</b>. Dates, account numbers, balances, order numbers and income never leave the device. Rows your ledger already knows are not sent; for the rest, the AI service gets the description, amount, currency and the statement's own category.
 - <b>Several services may see one receipt</b>. If the first service fails, the next enabled one is tried. Keep only services you trust in the list.
@@ -179,6 +179,8 @@ The plugin makes no other network requests.
 <summary><b>Development and changelog</b></summary>
 
 Build commands, generated styles, CI, releases and issue reporting: [CONTRIBUTING.md](.github/CONTRIBUTING.md).
+
+<b>0.13.0</b>: The ledger page opens with what you spent this period. An ordinary monthly note in the ledger folder is never written to, and a split that stops half-way is taken back. Full list in [CHANGELOG.md](CHANGELOG.md).
 
 <b>0.12.0</b>: Amounts such as `1,280.50` are read in full, a refund from one card no longer changes another card's purchase, and earlier entries are converted when you change the report currency. Full list in [CHANGELOG.md](CHANGELOG.md).
 

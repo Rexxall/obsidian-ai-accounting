@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
-- The ledger page opens with what you spent this period, next to income, refunds and the number of entries. The month in the title is also where you choose the period. A new entry goes in at the top of the table, and fields have an edge you can see.
+- **The ledger page opens with what you spent this period**, next to income, refunds and the number of entries. The month in the title is also where you choose the period. A new entry goes in at the top of the table, and fields have an edge you can see.
+- Settings that cannot be read are never overwritten: the file is copied first, and your settings come back when the file is whole again.
+- An ordinary monthly note in the ledger folder is never written to or renamed. The entry gets a ledger of its own.
+- A statement refund is matched to the purchase on its own card, whichever card comes first in the ledger.
+- An even split that stops half-way is taken back, so entering it again does not repeat it. A split is made in the ledger the entry was read from.
+- When one of two identical old rows is already gone, deleting or editing it again no longer touches the other one.
+- After you move to another month, the list and new entries are in that month. A new entry goes to the member shown when you entered it.
+- An entry without an exchange rate is no longer copied to the daily note as 0.
+- An AI service at an address of its own never uses a key kept for another address.
+- Links to a ledger that could not be renamed keep working, and an entry that was saved is no longer reported as failed.
 - Recommended models are up to date: Claude Sonnet 5.6, Claude Opus 5.6 and GPT-6.2 Sol. When a service lists a newer version of a recommended model, that one is recommended instead. A model you already chose stays as it is.
 
 ## 0.12.0
